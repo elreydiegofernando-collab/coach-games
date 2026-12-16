@@ -10,11 +10,11 @@ import { LEVELS, levelPlays, levelStats, isLevelOpen, percentRight, withOpenedLe
 import { prepareChoices, answerAt, resolveAnswer } from './answering.js';
 import { hintMode, clockApplies, clockRemaining, shouldWarn, createPauseTracker, CLOCK_SECONDS } from './harder.js';
 import { reviewQueue, reviewCount } from './review.js';
-import { nextCallPlay, lastCall, replayedCall as replayedCallOf } from './order.js';
+import { nextCallPlay, usesAdaptiveOrder, lastCall, replayedCall as replayedCallOf } from './order.js';
 import { linkTerms, termsIn, searchGlossary } from './glossary.js';
 import { familyStats, weakestFamily, practiceSet, MIN_ANSWERED, PRACTICE_MAX } from './families.js';
 import {
-  pickLooks, rapidChoices, rapidResult, isNewBest, RAPID_LOOKS, RAPID_SECONDS, FEEDBACK_MS,
+  pickLooks, openPlays, rapidChoices, rapidResult, isNewBest, RAPID_LOOKS, RAPID_SECONDS, FEEDBACK_MS,
 } from './rapid.js';
 import { localDateKey, dailyFive, completeDaily, shownStreak, doneToday } from './daily.js';
 import { APP_VERSION } from './version.js';
@@ -225,14 +225,14 @@ function nav() {
 
 // ---------- starting a run of plays ----------
 
-// Puts the right play at ids[index]. On levels 2 and 3 a Call play is chosen by the adaptive
+// Puts the right play at ids[index]. On levels 2 to 5 a Call play is chosen by the adaptive
 // order (it attacks the call the person made last); everything else stays in order.
 function arrangeAt(view, index) {
   // A Daily five that mixes both sports shows each play under its own sport.
   if (Array.isArray(view.sports) && view.sports[index]) state.sport = view.sports[index];
   const ids = [...view.ids];
   const here = byIdNow().get(ids[index]);
-  if (view.source === 'level' && view.level >= 2 && here && here.mode === 'call') {
+  if (usesAdaptiveOrder(view, here)) {
     const remaining = ids.slice(index).map((id) => byIdNow().get(id)).filter((p) => p && p.mode === 'call');
     const pick = nextCallPlay(remaining, answersFor(), lastCall(dataNow().plays, answersFor()));
     if (pick) {
@@ -448,7 +448,7 @@ function playScreen() {
     T.replay
   );
 
-  // Hints: level 1 shows the tells; level 2 hides them behind a Hint button; level 3 has none.
+  // Hints: level 1 shows the tells; level 2 hides them behind a Hint button; level 3 and up have none.
   const mode = hintMode(play);
   const hasTells = Array.isArray(play.tells) && play.tells.length > 0;
   const tells =
@@ -475,7 +475,7 @@ function playScreen() {
       : null;
   if (tells && mode === 'button') tells.querySelector('h3').setAttribute('tabindex', '-1');
 
-  // Play clock (level 3 Read plays, unless the Settings switch is off).
+  // Play clock (level 3, 4 and 5 Read plays, unless the Settings switch is off).
   const timed = clockApplies(play, state.progress.settings);
   const clockEl = timed ? h('p', { class: 'clock', 'aria-hidden': 'true' }, T.clockLabel(CLOCK_SECONDS)) : null;
   let timer = 0;
@@ -715,7 +715,8 @@ function boardFor(play) {
 // Rapid reads does not touch the level answers or the Review pile; it keeps its own best score.
 function rapidScreen() {
   const sport = state.sport;
-  const looks = pickLooks(dataNow().plays.filter(drawable));
+  // Only plays from levels the person has opened.
+  const looks = pickLooks(openPlays(dataNow().plays.filter(drawable), levelIsOpen));
   if (looks.length === 0) {
     goHome(T.rapidNotEnough);
     return mainContent();
@@ -1040,7 +1041,7 @@ function aboutScreen() {
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutSportsTitle),
       ...Object.keys(T.sports).map((key) =>
         h('div', null, h('p', { class: 'about-text' }, h('strong', null, T.sports[key])),
-          h('ul', { class: 'about-list' }, ...[1, 2, 3].map((n) => h('li', null, T.levelNames[key][n])))))),
+          h('ul', { class: 'about-list' }, ...LEVELS.map((n) => h('li', null, T.levelNames[key][n])))))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.quickTitle),
       h('ul', { class: 'about-list' }, ...T.aboutQuick.map((line) => h('li', null, line)))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutHarderTitle),

@@ -5,7 +5,7 @@ import { setOpened } from './progress.js';
 // level never waits on a play the person cannot open yet.
 
 export const PASS_PERCENT = 80;
-export const LEVELS = [1, 2, 3];
+export const LEVELS = [1, 2, 3, 4, 5];
 export const PLAYABLE_MODES = ['read', 'call'];
 
 export function levelPlays(plays, level, modes = PLAYABLE_MODES) {

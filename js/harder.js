@@ -11,12 +11,12 @@ export function hintMode(play) {
   return 'none';
 }
 
-// Level 2 and 3 Read plays add their wrong extra choices.
+// Level 2 to 5 Read plays add their wrong extra choices.
 export function usesExtraChoices(play) {
   return play.mode === 'read' && play.level >= 2;
 }
 
-// The play clock runs on level 3 Read plays, unless the Settings switch turned it off.
+// The play clock runs on level 3, 4 and 5 Read plays, unless the Settings switch turned it off.
 export function clockApplies(play, settings) {
   return play.mode === 'read' && play.level >= 3 && !(settings && settings.clock === false);
 }

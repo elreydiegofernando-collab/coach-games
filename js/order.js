@@ -1,4 +1,4 @@
-// Adaptive order of Call plays on levels 2 and 3. Pure functions, no DOM.
+// Adaptive order of Call plays on levels 2 to 5. Pure functions, no DOM.
 // The next Call play is the unplayed or least recently played one whose replayed call matches
 // the call the person made last. If none matches, it is the next one in order. Never the same
 // play twice in a row (unless it is the only one there is).
@@ -33,6 +33,11 @@ export function lastCall(plays, answers) {
 }
 
 // remaining: the Call plays still to play, in order. Returns one of them, or null if none.
+// True when a play is picked by the adaptive Call order: a Call play on a level 2 or higher run.
+export function usesAdaptiveOrder(view, play) {
+  return !!(view && play && view.source === 'level' && view.level >= 2 && play.mode === 'call');
+}
+
 export function nextCallPlay(remaining, answers, last) {
   const pool = remaining.filter((p) => !last || p.id !== last.playId);
   const list = pool.length ? pool : remaining;

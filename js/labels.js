@@ -36,6 +36,13 @@ export function boxesOverlap(a, b) {
   return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 }
 
+// True when a label box touches another mark's circle (any mark, labeled or not).
+export function coversMark(box, mark) {
+  const nx = Math.max(box.x0, Math.min(mark.x, box.x1));
+  const ny = Math.max(box.y0, Math.min(mark.y, box.y1));
+  return (nx - mark.x) ** 2 + (ny - mark.y) ** 2 < LABEL_R * LABEL_R;
+}
+
 function defaultPlace(mark) {
   return { anchor: 'middle', dx: 0, dy: mark.side === 'offense' ? LABEL_R + 8 : -(LABEL_R + 3) };
 }
@@ -71,7 +78,51 @@ export function placeLabels(marks) {
       }
     }
   }
+  repairOverlaps(marks, places, order);
   return places;
+}
+
+// Tight clusters (for example a goal line look with five defenders inside 4 yards) can still
+// overlap after the side moves. Try more places for a label, nearest first, until it clears every
+// other label and every other mark. Gives up on a label with no free place and leaves it where it is.
+function candidatePlaces(mark) {
+  const up = mark.side === 'offense' ? 1 : -1; // the default side: down for O's, up for X's
+  const near = LABEL_R + 3;
+  return [
+    defaultPlace(mark),
+    { anchor: 'end', dx: -near, dy: 3 },
+    { anchor: 'start', dx: near, dy: 3 },
+    { anchor: 'middle', dx: 0, dy: -up * (LABEL_R + 8) },
+    { anchor: 'end', dx: -near, dy: 3 + up * 10 },
+    { anchor: 'start', dx: near, dy: 3 + up * 10 },
+    { anchor: 'end', dx: -near, dy: 3 - up * 10 },
+    { anchor: 'start', dx: near, dy: 3 - up * 10 },
+    { anchor: 'middle', dx: 0, dy: up * (LABEL_R + 20) },
+    { anchor: 'middle', dx: 0, dy: -up * (LABEL_R + 18) },
+  ];
+}
+
+function repairOverlaps(marks, places, order) {
+  const clears = (i, place) => {
+    const box = boxFor(marks[i], place);
+    return order.every((j) => j === i || !boxesOverlap(box, boxFor(marks[j], places.get(j)))) &&
+      marks.every((m, k) => k === i || !coversMark(box, m));
+  };
+  for (let round = 0; round < 6; round++) {
+    let changed = false;
+    for (const i of order) {
+      const box = boxFor(marks[i], places.get(i));
+      const hit = order.some((j) => j !== i && boxesOverlap(box, boxFor(marks[j], places.get(j)))) ||
+        marks.some((m, k) => k !== i && coversMark(box, m));
+      if (!hit) continue;
+      const free = candidatePlaces(marks[i]).find((p) => clears(i, p));
+      if (free) {
+        places.set(i, free);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
 }
 
 export { boxFor as labelBox };

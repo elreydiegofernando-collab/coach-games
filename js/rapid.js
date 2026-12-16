@@ -7,6 +7,11 @@ export const RAPID_SECONDS = 60;
 export const FEEDBACK_MS = 900; // how long right or wrong shows before the next look
 export const POINTS_PER_RIGHT = 100;
 
+// Only plays from levels the person has opened. isOpen is a function of the level number.
+export function openPlays(plays, isOpen) {
+  return plays.filter((p) => isOpen(p.level));
+}
+
 // Up to "count" different Read plays, in a random order. Fewer if the sport has fewer Read plays.
 export function pickLooks(plays, rng = Math.random, count = RAPID_LOOKS) {
   const reads = plays.filter((p) => p.mode === 'read');
