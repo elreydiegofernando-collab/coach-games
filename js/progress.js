@@ -11,10 +11,14 @@ export const SPORTS = ['football', 'basketball'];
 //   an answer may carry hinted: true or timedOut: true
 //   sports[s].opened: [level numbers]  (levels that have opened; once open, a level stays open,
 //     decision D18. Saves from before this field get it worked out on load from their answers.)
+// Added in version 1.1.0 (the same key and version number; older saves load unchanged and get these defaults):
+//   sports[s].rapid: { best: { score, right, looks } or null }  (Rapid reads personal best)
+//   daily: { last: 'YYYY-MM-DD' or null, streak }  (Daily five, local date)
+//   settings.dailyBoth: true mixes both sports into the Daily five (default false: the sport shown)
 export function emptyProgress() {
   const sports = {};
-  for (const s of SPORTS) sports[s] = { answers: {}, review: {}, opened: [] };
-  return { version: VERSION, settings: { clock: true }, sports };
+  for (const s of SPORTS) sports[s] = { answers: {}, review: {}, opened: [], rapid: { best: null } };
+  return { version: VERSION, settings: { clock: true, dailyBoth: false }, daily: { last: null, streak: 0 }, sports };
 }
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -26,6 +30,10 @@ function validAnswer(a) {
     (a.timedOut === undefined || typeof a.timedOut === 'boolean');
 }
 
+const validBest = (b) => b === null || (isObj(b) && Number.isInteger(b.score) && b.score >= 0 &&
+  Number.isInteger(b.right) && b.right >= 0 && Number.isInteger(b.looks) && b.looks >= 0);
+const validDateKey = (k) => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k);
+const validDaily = (d) => isObj(d) && (d.last === null || validDateKey(d.last)) && Number.isInteger(d.streak) && d.streak >= 0;
 const validBox = (b) => Number.isInteger(b) && b >= 1 && b <= 3;
 const validLevel = (n) => Number.isInteger(n) && n >= 1 && n <= 9;
 const cleanLevels = (list) => [...new Set(list.filter(validLevel))].sort((a, b) => a - b);
@@ -42,10 +50,14 @@ export function isValidProgress(p) {
       for (const id of Object.keys(sp.review)) if (!validBox(sp.review[id])) return false;
     }
     if (sp.opened !== undefined && (!Array.isArray(sp.opened) || !sp.opened.every(validLevel))) return false;
+    if (sp.rapid !== undefined && (!isObj(sp.rapid) || (sp.rapid.best !== undefined && !validBest(sp.rapid.best)))) return false;
   }
-  if (p.settings !== undefined && (!isObj(p.settings) || (p.settings.clock !== undefined && typeof p.settings.clock !== 'boolean'))) {
-    return false;
+  if (p.settings !== undefined) {
+    if (!isObj(p.settings)) return false;
+    if (p.settings.clock !== undefined && typeof p.settings.clock !== 'boolean') return false;
+    if (p.settings.dailyBoth !== undefined && typeof p.settings.dailyBoth !== 'boolean') return false;
   }
+  if (p.daily !== undefined && !validDaily(p.daily)) return false;
   return true;
 }
 
@@ -55,6 +67,8 @@ export function repairProgress(p) {
   if (!isObj(p) || p.version !== VERSION || !isObj(p.sports)) return emptyProgress();
   const out = emptyProgress();
   if (isObj(p.settings) && typeof p.settings.clock === 'boolean') out.settings.clock = p.settings.clock;
+  if (isObj(p.settings) && typeof p.settings.dailyBoth === 'boolean') out.settings.dailyBoth = p.settings.dailyBoth;
+  if (validDaily(p.daily)) out.daily = { last: p.daily.last, streak: p.daily.streak };
   for (const s of SPORTS) {
     const sp = p.sports[s];
     if (!isObj(sp) || !isObj(sp.answers)) continue;
@@ -66,6 +80,10 @@ export function repairProgress(p) {
       for (const id of Object.keys(sp.review)) if (validBox(sp.review[id])) out.sports[s].review[id] = sp.review[id];
     }
     if (Array.isArray(sp.opened)) out.sports[s].opened = cleanLevels(sp.opened);
+    if (isObj(sp.rapid) && isObj(sp.rapid.best) && validBest(sp.rapid.best)) {
+      const b = sp.rapid.best;
+      out.sports[s].rapid = { best: { score: b.score, right: b.right, looks: b.looks } };
+    }
   }
   return out;
 }
@@ -92,13 +110,19 @@ export function saveProgress(storage, progress) {
 }
 
 function copyProgress(progress) {
-  const next = { version: VERSION, settings: { ...emptyProgress().settings, ...(progress.settings || {}) }, sports: {} };
+  const next = {
+    version: VERSION,
+    settings: { ...emptyProgress().settings, ...(progress.settings || {}) },
+    daily: { ...emptyProgress().daily, ...(progress.daily || {}) },
+    sports: {},
+  };
   for (const s of SPORTS) {
     const sp = progress.sports[s];
     next.sports[s] = {
       answers: { ...sp.answers },
       review: { ...(sp.review || {}) },
       opened: Array.isArray(sp.opened) ? [...sp.opened] : [],
+      rapid: { best: sp.rapid && sp.rapid.best ? { ...sp.rapid.best } : null },
     };
   }
   return next;
@@ -143,11 +167,33 @@ export function setClockSetting(progress, on) {
   return next;
 }
 
-// Returns a new progress object with one sport erased (answers and review); the other sport
-// and the settings stay.
+// Returns a new progress object with this sport's Rapid reads best replaced.
+export function setRapidBest(progress, sport, best) {
+  checkSport(sport);
+  const next = copyProgress(progress);
+  next.sports[sport].rapid = { best: validBest(best) ? best : null };
+  return next;
+}
+
+// Returns a new progress object with the Daily five streak record replaced.
+export function setDaily(progress, daily) {
+  const next = copyProgress(progress);
+  next.daily = validDaily(daily) ? { last: daily.last, streak: daily.streak } : next.daily;
+  return next;
+}
+
+// Returns a new progress object with the "mix both sports in the Daily five" setting changed.
+export function setDailyBoth(progress, on) {
+  const next = copyProgress(progress);
+  next.settings.dailyBoth = on === true;
+  return next;
+}
+
+// Returns a new progress object with one sport erased (answers, review and Rapid reads best); the
+// other sport, the Daily five streak and the settings stay.
 export function resetSport(progress, sport) {
   checkSport(sport);
   const next = copyProgress(progress);
-  next.sports[sport] = { answers: {}, review: {}, opened: [] };
+  next.sports[sport] = { answers: {}, review: {}, opened: [], rapid: { best: null } };
   return next;
 }

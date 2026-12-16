@@ -243,3 +243,10 @@ body {
   min-height: 44px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--strong-border);
   background: var(--btn); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer;
 }
+
+/* Quick games, Rapid reads, family accuracy */
+.quick-title { margin: 16px 0 0; }
+.card.quick .btn { margin-top: 4px; }
+.rapid-score { font-size: 22px; margin: 8px 0; }
+.family-list { margin: 8px 0 0; padding-left: 20px; }
+.family-list li { margin: 6px 0; line-height: 1.35; }

@@ -4,7 +4,7 @@ import { h, fill, setInert } from './dom.js';
 import { T } from './text.js';
 import { createBoard, createCourtBoard } from './board.js';
 import {
-  loadProgress, saveProgress, setClockSetting, resetSport, STORAGE_KEY, SPORTS,
+  loadProgress, saveProgress, setClockSetting, resetSport, setRapidBest, setDaily, setDailyBoth, STORAGE_KEY, SPORTS,
 } from './progress.js';
 import { LEVELS, levelPlays, levelStats, isLevelOpen, percentRight, withOpenedLevels } from './levels.js';
 import { prepareChoices, answerAt, resolveAnswer } from './answering.js';
@@ -12,6 +12,11 @@ import { hintMode, clockApplies, clockRemaining, shouldWarn, createPauseTracker,
 import { reviewQueue, reviewCount } from './review.js';
 import { nextCallPlay, lastCall, replayedCall as replayedCallOf } from './order.js';
 import { linkTerms, termsIn, searchGlossary } from './glossary.js';
+import { familyStats, weakestFamily, practiceSet, MIN_ANSWERED, PRACTICE_MAX } from './families.js';
+import {
+  pickLooks, rapidChoices, rapidResult, isNewBest, RAPID_LOOKS, RAPID_SECONDS, FEEDBACK_MS,
+} from './rapid.js';
+import { localDateKey, dailyFive, completeDaily, shownStreak, doneToday } from './daily.js';
 import { APP_VERSION } from './version.js';
 import { watchForUpdate } from './update.js';
 
@@ -207,6 +212,7 @@ function nav() {
           'aria-label': withCount ? T.reviewTabLabel(waiting) : false,
           onclick: () => {
             state.tab = key;
+            restoreSport(state.view);
             goHome();
             render();
           },
@@ -222,6 +228,8 @@ function nav() {
 // Puts the right play at ids[index]. On levels 2 and 3 a Call play is chosen by the adaptive
 // order (it attacks the call the person made last); everything else stays in order.
 function arrangeAt(view, index) {
+  // A Daily five that mixes both sports shows each play under its own sport.
+  if (Array.isArray(view.sports) && view.sports[index]) state.sport = view.sports[index];
   const ids = [...view.ids];
   const here = byIdNow().get(ids[index]);
   if (view.source === 'level' && view.level >= 2 && here && here.mode === 'call') {
@@ -235,8 +243,14 @@ function arrangeAt(view, index) {
   return { ...view, ids, index };
 }
 
+// A mixed-sport run changes state.sport play by play; this puts the person's own sport back.
+function restoreSport(view) {
+  if (view && view.homeSport) state.sport = view.homeSport;
+}
+
 function startRun(view, index) {
   state.notice = '';
+  if (Array.isArray(view.sports) && !view.homeSport) view = { ...view, homeSport: state.sport };
   state.view = arrangeAt(view, index);
   render();
 }
@@ -291,11 +305,105 @@ function levelCard(level) {
   return card;
 }
 
+// ---------- quick games: Rapid reads, Weak spot, Daily five ----------
+
+const familyName = (family) => (T.families[state.sport] && T.families[state.sport][family]) || family;
+
+function startPractice(family) {
+  // Only plays from levels the person has opened.
+  const open = dataNow().plays.filter((p) => levelIsOpen(p.level));
+  const ids = practiceSet(open, answersFor(), family).map((p) => p.id);
+  if (ids.length === 0) return;
+  startRun({ name: 'play', source: 'practice', family, ids }, 0);
+}
+
+// The sports the Daily five draws from: the one shown, or both when the setting says so
+// (and both have loaded).
+function dailySports() {
+  const both = state.progress.settings.dailyBoth === true && SPORTS.every((s) => state.datas[s]);
+  return both ? [...SPORTS] : [state.sport];
+}
+
+function startDaily() {
+  const dateKey = localDateKey(new Date());
+  const sports = dailySports();
+  const entries = [];
+  for (const sport of sports) for (const p of state.datas[sport].plays) entries.push({ sport, id: p.id });
+  const five = dailyFive(entries, dateKey);
+  if (five.length === 0) {
+    state.notice = T.dailyUnavailable;
+    render();
+    return;
+  }
+  startRun({ name: 'play', source: 'daily', dateKey, ids: five.map((e) => e.id), sports: five.map((e) => e.sport) }, 0);
+}
+
+function weakSpotCard(headingTag) {
+  const stats = familyStats(dataNow().plays, answersFor());
+  const weakest = weakestFamily(stats);
+  const card = h('section', { class: 'card quick' });
+  card.append(h(headingTag, { class: 'level-name' }, T.weakTitle));
+  if (!weakest) {
+    card.append(h('p', { class: 'muted' }, T.weakNone(MIN_ANSWERED)));
+    return card;
+  }
+  const name = familyName(weakest.family);
+  if (weakest.percent >= 100) {
+    card.append(h('p', { class: 'muted' }, T.weakNothing));
+    return card;
+  }
+  card.append(
+    h('p', { class: 'muted' }, T.weakWeakest(name, weakest.percent)),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn primary',
+        'aria-label': T.weakStartLabel(name, PRACTICE_MAX),
+        onclick: () => startPractice(weakest.family),
+      },
+      T.weakStart(name)
+    )
+  );
+  return card;
+}
+
+function quickGames() {
+  const sport = state.sport;
+  const best = state.progress.sports[sport].rapid.best;
+  const today = localDateKey(new Date());
+  const daily = state.progress.daily;
+  const wrap = h('section', { class: 'quick-games', 'aria-label': T.quickTitle });
+  wrap.append(h('h3', { class: 'level-name quick-title' }, T.quickTitle));
+  wrap.append(
+    h(
+      'div',
+      { class: 'card quick' },
+      h('h4', { class: 'level-name' }, T.rapidTitle),
+      h('p', { class: 'muted' }, T.rapidBlurb(RAPID_LOOKS, RAPID_SECONDS)),
+      h('p', { class: 'muted' }, best ? T.rapidBest(best.score, best.right, best.looks) : T.rapidNoBest),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => startRapid() }, T.rapidStart)
+    ),
+    h(
+      'div',
+      { class: 'card quick' },
+      h('h4', { class: 'level-name' }, T.dailyTitle),
+      h('p', { class: 'muted' }, T.dailyBlurb),
+      h('p', { class: 'muted' }, T.dailyStreak(shownStreak(daily, today))),
+      doneToday(daily, today) ? h('p', { class: 'muted' }, T.dailyDone) : null,
+      h('button', { type: 'button', class: 'btn primary', onclick: () => startDaily() }, doneToday(daily, today) ? T.dailyAgain : T.dailyStart)
+    ),
+    weakSpotCard('h4')
+  );
+  return wrap;
+}
+
 function levelsScreen() {
   const wrap = h('div', { class: 'screen' });
   wrap.append(h('h2', { class: 'screen-title', 'data-focus': true, tabindex: -1 }, T.playIntro));
   wrap.append(h('p', { class: 'muted' }, T.playIntroBody[state.sport]));
   if (state.notice) wrap.append(h('p', { class: 'notice', role: 'status' }, state.notice));
+  wrap.append(quickGames());
   for (const level of LEVELS) wrap.append(levelCard(level));
   return wrap;
 }
@@ -451,13 +559,15 @@ function playScreen() {
               state.view = arrangeAt(v, v.index + 1);
             } else if (fromReview) {
               goHome(T.reviewDone(reviewCount(data.plays, reviewFor())));
+            } else if (v.source === 'practice' || v.source === 'daily') {
+              finishQuickRun(v);
             } else {
               finishLevel(v.level, nextWasOpen);
             }
             render();
           },
         },
-        last ? (fromReview ? T.finishReview : T.finishLevel) : T.next
+        last ? (fromReview ? T.finishReview : v.source === 'practice' || v.source === 'daily' ? T.finishRun : T.finishLevel) : T.next
       )
     );
     // On a timeout the feedback card already says time was up, so nothing replaces the buttons.
@@ -494,9 +604,11 @@ function playScreen() {
     state.stopClock = stopClock;
   }
 
-  const chipText = fromReview
-    ? `${T.reviewShort} · ${T.playCounter(v.index + 1, v.ids.length)}`
-    : `${T.levelShort[play.level]} · ${T.modeNames[play.mode]} · ${T.playCounter(v.index + 1, v.ids.length)}`;
+  const counter = T.playCounter(v.index + 1, v.ids.length);
+  let chipText = `${T.levelShort[play.level]} · ${T.modeNames[play.mode]} · ${counter}`;
+  if (fromReview) chipText = `${T.reviewShort} · ${counter}`;
+  else if (v.source === 'practice') chipText = `${T.practiceShort} · ${familyName(v.family)} · ${counter}`;
+  else if (v.source === 'daily') chipText = `${T.dailyShort} · ${counter}`;
   const situation =
     play.mode === 'call'
       ? h('div', { class: 'situation-card' }, h('p', { class: 'situation' }, play.situation), formation ? h('p', { class: 'muted' }, T.formationLine(formation.name)) : null)
@@ -517,6 +629,7 @@ function playScreen() {
           onclick: () => {
             board.stop();
             stopClock();
+            restoreSport(v);
             goHome();
             render();
           },
@@ -556,6 +669,184 @@ function finishLevel(level, nextWasOpen = true) {
   const next = level + 1;
   if (!nextWasOpen && LEVELS.includes(next) && levelIsOpen(next)) msg += ` ${T.levelOpened(next)}`;
   goHome(msg);
+}
+
+// The end of a practice set or a Daily five: a Daily five counts toward the streak (once a day).
+function finishQuickRun(view) {
+  restoreSport(view);
+  const right = view.ids.filter((id, i) => {
+    const sport = Array.isArray(view.sports) ? view.sports[i] : state.sport;
+    const a = state.progress.sports[sport].answers[id];
+    return Boolean(a && a.correct);
+  }).length;
+  if (view.source === 'daily') {
+    state.progress = setDaily(state.progress, completeDaily(state.progress.daily, view.dateKey));
+    save();
+    goHome(T.dailyFinished(right, view.ids.length, state.progress.daily.streak));
+  } else {
+    goHome(T.weakDone(right, view.ids.length));
+  }
+}
+
+// ---------- Rapid reads ----------
+
+function startRapid() {
+  state.notice = '';
+  state.view = { name: 'rapid' };
+  render();
+}
+
+// A play the board can draw (the data names a formation and a look, or has its own players).
+function drawable(play) {
+  const data = dataNow();
+  if (state.sport === 'basketball') return Array.isArray(play.offense) && Array.isArray(play.defense);
+  return Boolean(data.formations && data.looks &&
+    data.formations.find((f) => f.id === play.formationId) && data.looks.find((l) => l.id === play.lookId));
+}
+
+function boardFor(play) {
+  if (state.sport === 'basketball') return createCourtBoard(play);
+  const data = dataNow();
+  return createBoard(play, data.formations.find((f) => f.id === play.formationId), data.looks.find((l) => l.id === play.lookId));
+}
+
+// 10 looks in 60 seconds. Each look shows the pre-snap board and the play's own choices; right or
+// wrong shows briefly, then the next look. A look still waiting when time runs out counts as missed.
+// Rapid reads does not touch the level answers or the Review pile; it keeps its own best score.
+function rapidScreen() {
+  const sport = state.sport;
+  const looks = pickLooks(dataNow().plays.filter(drawable));
+  if (looks.length === 0) {
+    goHome(T.rapidNotEnough);
+    return mainContent();
+  }
+  const outcomes = [];
+  let index = 0;
+  let locked = false;
+  let finished = false;
+  let board = null;
+  let timer = 0;
+  let nextTimer = 0;
+  const startedAt = Date.now();
+  const pause = createPauseTracker(document.hidden, startedAt);
+  const onVisibility = () => pause.change(document.hidden, Date.now());
+  const secondsLeft = () => clockRemaining(startedAt, Date.now(), RAPID_SECONDS, pause.hiddenMs);
+
+  const body = h('div', { class: 'rapid-body' });
+  const status = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+  const clockEl = h('p', { class: 'clock', 'aria-hidden': 'true' }, T.rapidTime(RAPID_SECONDS));
+
+  function cleanup() {
+    if (timer) clearInterval(timer);
+    if (nextTimer) clearTimeout(nextTimer);
+    timer = 0;
+    nextTimer = 0;
+    document.removeEventListener('visibilitychange', onVisibility);
+    if (board) board.stop();
+    state.stopClock = null;
+  }
+
+  function leave() {
+    cleanup();
+    goHome();
+    render();
+  }
+
+  function finish() {
+    if (finished) return;
+    finished = true;
+    const left = secondsLeft();
+    cleanup();
+    const result = rapidResult(outcomes, looks.length, left.expired ? 0 : left.seconds);
+    const prev = state.progress.sports[sport].rapid.best;
+    const newBest = isNewBest(prev, result.score);
+    if (newBest) {
+      state.progress = setRapidBest(state.progress, sport, { score: result.score, right: result.right, looks: result.looks });
+      save();
+    }
+    const best = state.progress.sports[sport].rapid.best;
+    const title = h('h2', { class: 'screen-title', tabindex: -1, 'data-focus': true }, T.rapidDoneTitle);
+    fill(
+      body,
+      title,
+      h('p', { class: 'notice', role: 'status' }, left.expired ? T.rapidTimeUp : T.rapidAllDone),
+      h('p', { class: 'rapid-score' }, h('strong', null, T.rapidScoreLine(result.score))),
+      h('p', null, T.rapidRightLine(result.right, result.looks)),
+      left.expired ? null : h('p', { class: 'muted' }, T.rapidSecondsLine(left.seconds)),
+      newBest ? h('p', { class: 'notice' }, T.rapidNewBest) : null,
+      best ? h('p', { class: 'muted' }, T.rapidBest(best.score, best.right, best.looks)) : null,
+      state.storageOk ? null : h('p', { class: 'notice' }, T.storageWarning),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn primary', onclick: () => startRapid() }, T.rapidAgain),
+        h('button', { type: 'button', class: 'btn', onclick: leave }, T.back))
+    );
+    window.scrollTo(0, 0);
+    title.focus({ preventScroll: true });
+  }
+
+  function showLook() {
+    const play = looks[index];
+    const prepared = rapidChoices(play);
+    if (board) board.stop();
+    board = boardFor(play);
+    state.board = board;
+    // The shared label holds the play title and situation; Rapid keeps it neutral.
+    board.el.setAttribute('aria-label', T.rapidBoardLabel(T.beforeSnap[sport]));
+    const choiceButtons = prepared.order.map((orig, pos) =>
+      h('button', { type: 'button', class: 'choice', onclick: () => answer(pos) }, prepared.choices[orig].text)
+    );
+    const choices = h('div', { class: 'choices', role: 'group', 'aria-label': T.chooseOne }, ...choiceButtons);
+    const question = h('p', { class: 'question', tabindex: -1 }, play.question);
+    const situation = h('p', { class: 'situation' }, play.situation);
+    fill(
+      body,
+      h('div', { class: 'play-top' },
+        h('button', { type: 'button', class: 'btn link', onclick: leave }, T.rapidLeave),
+        h('span', { class: 'chip' }, T.rapidLook(index + 1, looks.length))),
+      h('div', { class: 'board-sticky' },
+        h('div', { class: 'board' }, board.el),
+        h('div', { class: 'board-row' }, h('p', { class: 'phase muted' }, T.beforeSnap[sport]), clockEl)),
+      situation,
+      question,
+      choices
+    );
+    question.focus({ preventScroll: true });
+
+    function answer(pos) {
+      if (locked || finished) return;
+      locked = true;
+      const r = answerAt(prepared, play, pos);
+      outcomes.push(r.correct);
+      const rightText = play.choices.filter((c) => c.correct).map((c) => c.text).join(' / ');
+      status.textContent = r.correct ? T.rapidRightSpoken : T.rapidMissSpoken(rightText);
+      choices.replaceWith(
+        h('p', { class: `verdict ${r.correct ? 'verdict-right' : 'verdict-wrong'}` }, r.correct ? T.rapidRight : T.rapidMiss(rightText))
+      );
+      nextTimer = setTimeout(() => {
+        nextTimer = 0;
+        if (finished) return;
+        if (index + 1 >= looks.length || secondsLeft().expired) {
+          finish();
+          return;
+        }
+        index += 1;
+        locked = false;
+        showLook();
+      }, FEEDBACK_MS);
+    }
+  }
+
+  document.addEventListener('visibilitychange', onVisibility);
+  timer = setInterval(() => {
+    if (pause.paused || finished) return;
+    const r = secondsLeft();
+    clockEl.textContent = T.rapidTime(r.seconds);
+    clockEl.classList.toggle('clock-low', r.seconds <= 5);
+    if (r.expired && !locked) finish();
+  }, 250);
+  state.stopClock = cleanup;
+  showLook();
+  return h('div', { class: 'screen play rapid' }, body, status);
 }
 
 // ---------- Review ----------
@@ -649,7 +940,22 @@ function progressScreen() {
   }
   wrap.append(h('p', { class: 'card' }, T.progressReview(reviewCount(plays, reviewFor()))));
 
+  const stats = familyStats(plays, answers);
+  if (stats.length > 0) {
+    wrap.append(
+      h(
+        'section',
+        { class: 'card' },
+        h('h3', { class: 'level-name' }, T.weakAccuracyTitle),
+        h('ul', { class: 'family-list' },
+          ...stats.map((f) => h('li', null, T.weakFamilyLine(familyName(f.family), f.answered, f.total, f.percent))))
+      )
+    );
+  }
+  wrap.append(weakSpotCard('h3'));
+
   const clockOn = state.progress.settings.clock !== false;
+  const mixOn = state.progress.settings.dailyBoth === true;
   wrap.append(
     h(
       'section',
@@ -669,6 +975,21 @@ function progressScreen() {
           },
         },
         `${T.clockSwitch}: ${clockOn ? T.clockOn : T.clockOff}`
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn switch',
+          role: 'switch',
+          'aria-checked': mixOn ? 'true' : 'false',
+          onclick: () => {
+            state.progress = setDailyBoth(state.progress, !mixOn);
+            save();
+            render();
+          },
+        },
+        `${T.dailyMixSwitch}: ${mixOn ? T.dailyMixOn : T.dailyMixOff}`
       )
     )
   );
@@ -720,6 +1041,8 @@ function aboutScreen() {
       ...Object.keys(T.sports).map((key) =>
         h('div', null, h('p', { class: 'about-text' }, h('strong', null, T.sports[key])),
           h('ul', { class: 'about-list' }, ...[1, 2, 3].map((n) => h('li', null, T.levelNames[key][n])))))),
+    h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.quickTitle),
+      h('ul', { class: 'about-list' }, ...T.aboutQuick.map((line) => h('li', null, line)))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutHarderTitle),
       h('ul', { class: 'about-list' }, ...T.aboutHarder.map((line) => h('li', null, line)))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutCreditTitle), h('p', { class: 'about-text' }, T.aboutCredit)),
@@ -736,6 +1059,7 @@ function mainContent() {
   if (state.failed[state.sport]) return h('p', { class: 'notice', role: 'alert' }, T.loadError);
   if (!dataNow()) return h('p', { class: 'muted' }, T.loading);
   if (state.view.name === 'play') return playScreen();
+  if (state.view.name === 'rapid') return rapidScreen();
   if (state.tab === 'review') return reviewScreen();
   if (state.tab === 'glossary') return glossaryScreen();
   if (state.tab === 'progress') return progressScreen();
