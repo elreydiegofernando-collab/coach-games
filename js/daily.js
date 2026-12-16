@@ -3,6 +3,12 @@
 import { seededRng, shuffleOrder } from './shuffle.js';
 
 export const DAILY_COUNT = 5;
+export const DAILY_MAX_LEVEL = 3; // decision D30: a beginner never gets a Head Coach play
+
+// The plays the Daily five may draw from: levels 1 to 3 only. Everyone still gets the same five.
+export function dailyPlays(plays) {
+  return plays.filter((p) => Number.isInteger(p.level) && p.level >= 1 && p.level <= DAILY_MAX_LEVEL);
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 

@@ -15,9 +15,11 @@ export const SPORTS = ['football', 'basketball'];
 //   sports[s].rapid: { best: { score, right, looks } or null }  (Rapid reads personal best)
 //   daily: { last: 'YYYY-MM-DD' or null, streak }  (Daily five, local date)
 //   settings.dailyBoth: true mixes both sports into the Daily five (default false: the sport shown)
+// Added in version 1.3.0 (V7 Learn; same key and version number, old saves load with an empty list):
+//   sports[s].lessons: [lesson ids]  (lessons finished by a right Prove it answer)
 export function emptyProgress() {
   const sports = {};
-  for (const s of SPORTS) sports[s] = { answers: {}, review: {}, opened: [], rapid: { best: null } };
+  for (const s of SPORTS) sports[s] = { answers: {}, review: {}, opened: [], rapid: { best: null }, lessons: [] };
   return { version: VERSION, settings: { clock: true, dailyBoth: false }, daily: { last: null, streak: 0 }, sports };
 }
 
@@ -36,6 +38,8 @@ const validDateKey = (k) => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(
 const validDaily = (d) => isObj(d) && (d.last === null || validDateKey(d.last)) && Number.isInteger(d.streak) && d.streak >= 0;
 const validBox = (b) => Number.isInteger(b) && b >= 1 && b <= 3;
 const validLevel = (n) => Number.isInteger(n) && n >= 1 && n <= 9;
+const validLessonId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 40;
+const cleanLessons = (list) => [...new Set(list.filter(validLessonId))].slice(0, 200);
 const cleanLevels = (list) => [...new Set(list.filter(validLevel))].sort((a, b) => a - b);
 
 // True only if the whole structure is the shape this version writes.
@@ -51,6 +55,7 @@ export function isValidProgress(p) {
     }
     if (sp.opened !== undefined && (!Array.isArray(sp.opened) || !sp.opened.every(validLevel))) return false;
     if (sp.rapid !== undefined && (!isObj(sp.rapid) || (sp.rapid.best !== undefined && !validBest(sp.rapid.best)))) return false;
+    if (sp.lessons !== undefined && (!Array.isArray(sp.lessons) || !sp.lessons.every(validLessonId))) return false;
   }
   if (p.settings !== undefined) {
     if (!isObj(p.settings)) return false;
@@ -80,6 +85,7 @@ export function repairProgress(p) {
       for (const id of Object.keys(sp.review)) if (validBox(sp.review[id])) out.sports[s].review[id] = sp.review[id];
     }
     if (Array.isArray(sp.opened)) out.sports[s].opened = cleanLevels(sp.opened);
+    if (Array.isArray(sp.lessons)) out.sports[s].lessons = cleanLessons(sp.lessons);
     if (isObj(sp.rapid) && isObj(sp.rapid.best) && validBest(sp.rapid.best)) {
       const b = sp.rapid.best;
       out.sports[s].rapid = { best: { score: b.score, right: b.right, looks: b.looks } };
@@ -123,6 +129,7 @@ function copyProgress(progress) {
       review: { ...(sp.review || {}) },
       opened: Array.isArray(sp.opened) ? [...sp.opened] : [],
       rapid: { best: sp.rapid && sp.rapid.best ? { ...sp.rapid.best } : null },
+      lessons: Array.isArray(sp.lessons) ? [...sp.lessons] : [],
     };
   }
   return next;
@@ -160,6 +167,14 @@ export function setOpened(progress, sport, levels) {
   return next;
 }
 
+// Returns a new progress object with this lesson marked done (once; a repeat changes nothing).
+export function setLessonDone(progress, sport, lessonId) {
+  checkSport(sport);
+  const next = copyProgress(progress);
+  if (validLessonId(lessonId)) next.sports[sport].lessons = cleanLessons([...next.sports[sport].lessons, lessonId]);
+  return next;
+}
+
 // Returns a new progress object with one setting changed (settings are kept for both sports).
 export function setClockSetting(progress, on) {
   const next = copyProgress(progress);
@@ -189,11 +204,11 @@ export function setDailyBoth(progress, on) {
   return next;
 }
 
-// Returns a new progress object with one sport erased (answers, review and Rapid reads best); the
+// Returns a new progress object with one sport erased (answers, review, Rapid reads best and lessons done); the
 // other sport, the Daily five streak and the settings stay.
 export function resetSport(progress, sport) {
   checkSport(sport);
   const next = copyProgress(progress);
-  next.sports[sport] = { answers: {}, review: {}, opened: [], rapid: { best: null } };
+  next.sports[sport] = { answers: {}, review: {}, opened: [], rapid: { best: null }, lessons: [] };
   return next;
 }

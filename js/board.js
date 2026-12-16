@@ -6,6 +6,7 @@ import { T } from './text.js';
 import { LABEL_R, placeLabels } from './labels.js';
 import { courtGeometry, courtLines } from './court.js';
 import { ballPlan, ballPosition, ballOffset, BALL_R } from './ball.js';
+import { hitRadius, fittedHitRadius, stepDurationMs } from './lessons.js';
 
 export const ANIMATION_MS = 3000;
 
@@ -33,12 +34,16 @@ function drawMark(mark, place) {
 //  marks           [{ id, role, side, x, y }] for every player
 //  label           the screen reader label
 //  ball            a ballPlan, or null when the sport draws no ball
-function assemble(play, view) {
+// opts.onMark(mark) makes every mark a real button (role, label, 44 px tap area) that calls it when tapped
+// or when Enter or Space is pressed, and gives each mark a ring that ring(ids) can switch on. Without
+// opts.onMark the board is drawn exactly as before.
+function assemble(play, view, opts = {}) {
+  const interactive = typeof opts.onMark === 'function';
   const { project, marks, ball } = view;
   const svg = s('svg', {
     class: 'board-svg',
     viewBox: `0 0 ${fmt(view.width)} ${fmt(view.height)}`,
-    role: 'img',
+    role: interactive ? 'group' : 'img',
     'aria-label': view.label,
     preserveAspectRatio: 'xMidYMid meet',
   });
@@ -62,6 +67,8 @@ function assemble(play, view) {
 
   const markLayer = s('g', { class: 'marks' });
   const markEls = new Map();
+  const hitEls = [];
+  const ringEls = [];
   const inUnits = marks.map((m) => { const [x, y] = project(m.x, m.y); return { ...m, x, y }; });
   const places = placeLabels(inUnits);
   const ballAt = ball ? ballOffset(inUnits, places, ball.holder) : null;
@@ -72,6 +79,23 @@ function assemble(play, view) {
   marks.forEach((m, i) => {
     const el = drawMark(m, places.get(i));
     el.setAttribute('transform', at(m.x, m.y));
+    if (interactive) {
+      const ringEl = s('circle', { class: 'mark-ring', r: LABEL_R * 2.4, 'data-ring': m.id });
+      const hit = s('circle', { class: 'mark-hit', r: hitRadius(view.width) });
+      el.append(ringEl, hit);
+      ringEls.push(ringEl);
+      hitEls.push(hit);
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+      el.setAttribute('aria-label', T.markLabel(m.role, m.id));
+      el.addEventListener('click', () => opts.onMark(m));
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          opts.onMark(m);
+        }
+      });
+    }
     markLayer.append(el);
     markEls.set(`${m.side}:${m.id}`, el);
   });
@@ -158,12 +182,56 @@ function assemble(play, view) {
     raf = requestAnimationFrame(frame);
   }
 
+  // Rings the marks with these ids and clears every other ring (only on an interactive board).
+  function ring(ids) {
+    const on = new Set(ids || []);
+    ringEls.forEach((r) => r.setAttribute('class', on.has(r.getAttribute('data-ring')) ? 'mark-ring is-on' : 'mark-ring'));
+  }
+
+  // Sizes each tap area from the board as it is really drawn, so it stays 44 px across (a no-op without a layout).
+  function fitHits() {
+    if (!interactive || typeof svg.getBoundingClientRect !== 'function') return;
+    const box = svg.getBoundingClientRect();
+    const r = fittedHitRadius(box.width, box.height, view.width, view.height);
+    hitEls.forEach((c) => c.setAttribute('r', r));
+  }
+
+  // Moves the paths from one fraction to another (0 is before the snap, 1 is the end) and stops there.
+  // Reduced motion, or no distance, jumps. onDone runs when the board has arrived.
+  function runBetween(from, to, { reduced, onDone } = {}) {
+    stop();
+    if (reduced || from === to) {
+      setProgress(to);
+      if (onDone) onDone();
+      return;
+    }
+    setProgress(from);
+    const duration = stepDurationMs(from, to, ANIMATION_MS);
+    let start = null;
+    const frame = (now) => {
+      if (start === null) start = now;
+      const t = Math.min(1, (now - start) / duration);
+      setProgress(from + (to - from) * ease(t));
+      if (t < 1) raf = requestAnimationFrame(frame);
+      else {
+        raf = 0;
+        setProgress(to);
+        if (onDone) onDone();
+      }
+    };
+    raf = requestAnimationFrame(frame);
+  }
+
   return {
     el: svg,
     setProgress,
     reset,
     run,
+    runBetween,
+    ring,
+    fitHits,
     stop,
+    marks,
     counts: {
       offense: marks.filter((m) => m.side === 'offense').length,
       defense: marks.filter((m) => m.side === 'defense').length,
@@ -172,7 +240,7 @@ function assemble(play, view) {
 }
 
 // Football: returns { el, setProgress(f), reset(), run(), stop(), counts }.
-export function createBoard(play, formation, look) {
+export function createBoard(play, formation, look, opts) {
   const g = boardGeometry(play, formation, look);
   const { offense, defense } = boardMarks(formation, look);
 
@@ -206,7 +274,7 @@ export function createBoard(play, formation, look) {
     marks: [...offense, ...defense],
     label: T.boardLabel(play.title, play.situation),
     ball: null,
-  });
+  }, opts);
 }
 
 // Every basketball mark before the play: 5 O's then 5 X's.
@@ -218,7 +286,7 @@ export function courtMarks(play) {
 }
 
 // Basketball: half court, or the full court on its side when the play goes past half court.
-export function createCourtBoard(play) {
+export function createCourtBoard(play, opts) {
   const g = courtGeometry(play);
   const lines = s('g', { class: 'court-lines' });
   for (const ln of courtLines(play)) {
@@ -236,5 +304,5 @@ export function createCourtBoard(play) {
     marks: courtMarks(play),
     label: T.courtLabel(play.title, play.situation, play.ballWith, g.full),
     ball: ballPlan(play),
-  });
+  }, opts);
 }

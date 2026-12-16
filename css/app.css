@@ -250,3 +250,28 @@ body {
 .rapid-score { font-size: 22px; margin: 8px 0; }
 .family-list { margin: 8px 0 0; padding-left: 20px; }
 .family-list li { margin: 6px 0; line-height: 1.35; }
+
+/* Lessons (V7 Learn): the list on a level card, and the lesson screen. */
+.lessons { margin: 8px 0 12px; }
+.lessons-title { margin: 8px 0 0; font-size: 16px; }
+.lesson-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 8px; }
+.lesson-row {
+  width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 14px; text-align: left; border-radius: 12px; border: 2px solid var(--strong-border);
+  background: var(--btn); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+.lesson-row.is-next { border-width: 4px; }
+.lesson-row[aria-disabled='true'] { border-style: dashed; cursor: default; color: var(--muted); }
+.lesson-row.is-done .tag { color: var(--right); }
+.lesson-line { margin: 10px 0 4px; font-weight: 700; font-size: 18px; line-height: 1.3; min-height: 1.5em; }
+.lesson-job { margin: 4px 0; color: var(--muted); min-height: 1.4em; }
+.lesson-controls { display: grid; gap: 10px; margin: 8px 0 16px; }
+.lesson-controls .btn { width: 100%; }
+.lesson-hint { margin: 0; }
+.choice[aria-pressed="true"] { border-width: 4px; }
+/* Marks that are buttons on a lesson board: a transparent 44 px tap area, and a ring that picks players out. */
+.mark-hit { fill: transparent; stroke: none; cursor: pointer; }
+.mark[role="button"]:focus { outline: none; }
+.mark[role="button"]:focus-visible .mark-hit { stroke: var(--focus); stroke-width: 2; stroke-dasharray: 4 3; }
+.mark-ring { display: none; fill: none; stroke: var(--focus); stroke-width: 2.6; pointer-events: none; }
+.mark-ring.is-on { display: inline; }

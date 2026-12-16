@@ -3,8 +3,10 @@
 import { h, fill, setInert } from './dom.js';
 import { T } from './text.js';
 import { createBoard, createCourtBoard } from './board.js';
+import { lessonScreen } from './lessonscreen.js';
+import { lessonsForLevel, lessonStatus, lessonCounts, lessonAfter, nextAfterRun } from './lessons.js';
 import {
-  loadProgress, saveProgress, setClockSetting, resetSport, setRapidBest, setDaily, setDailyBoth, STORAGE_KEY, SPORTS,
+  loadProgress, saveProgress, setClockSetting, resetSport, setRapidBest, setDaily, setDailyBoth, setLessonDone, STORAGE_KEY, SPORTS,
 } from './progress.js';
 import { LEVELS, levelPlays, levelStats, isLevelOpen, percentRight, withOpenedLevels } from './levels.js';
 import { prepareChoices, answerAt, resolveAnswer } from './answering.js';
@@ -16,7 +18,7 @@ import { familyStats, weakestFamily, practiceSet, MIN_ANSWERED, PRACTICE_MAX } f
 import {
   pickLooks, openPlays, rapidChoices, rapidResult, isNewBest, RAPID_LOOKS, RAPID_SECONDS, FEEDBACK_MS,
 } from './rapid.js';
-import { localDateKey, dailyFive, completeDaily, shownStreak, doneToday } from './daily.js';
+import { localDateKey, dailyFive, dailyPlays, completeDaily, shownStreak, doneToday } from './daily.js';
 import { APP_VERSION } from './version.js';
 import { watchForUpdate } from './update.js';
 
@@ -40,6 +42,7 @@ const state = {
   tab: 'play',
   datas: {}, // sport -> its data, once loaded
   byIds: {}, // sport -> Map(play id -> play)
+  lessons: {}, // sport -> its lessons (a list; empty if the lessons file would not load)
   failed: {}, // sport -> true when its data would not load
   progress: loadProgress(storage),
   view: { name: 'home' },
@@ -70,6 +73,10 @@ function reviewFor() {
 function openedFor() {
   return state.progress.sports[state.sport].opened || [];
 }
+
+const lessonsNow = () => state.lessons[state.sport] || [];
+const lessonsDone = () => state.progress.sports[state.sport].lessons || [];
+const lessonById = (id) => lessonsNow().find((l) => l.id === id);
 
 // A level is open by the unlock rule, or because it opened earlier (decision D18).
 function levelIsOpen(level) {
@@ -255,6 +262,110 @@ function startRun(view, index) {
   render();
 }
 
+// ---------- lessons (V7 Learn) ----------
+
+// The lessons of a level with a done mark on each. They are suggested before the plays and never block them.
+function lessonsBlock(level) {
+  const lessons = lessonsForLevel(lessonsNow(), level);
+  if (lessons.length === 0) return null;
+  const done = lessonsDone();
+  const counts = lessonCounts(lessons, done);
+  return h(
+    'div',
+    { class: 'lessons' },
+    h('h3', { class: 'lessons-title' }, T.lessonsTitle),
+    h('p', { class: 'muted' }, T.lessonsCount(counts.done, counts.total)),
+    counts.done === 0 ? h('p', { class: 'muted' }, T.lessonsSuggest) : null,
+    h(
+      'ul',
+      { class: 'lesson-list' },
+      ...lessons.map((lesson) => {
+        const status = lessonStatus(lessons, done, lesson);
+        const label = T.lessonStatus[status];
+        return h(
+          'li',
+          null,
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `lesson-row is-${status}`,
+              'aria-disabled': status === 'locked' ? 'true' : false,
+              'aria-label': T.lessonButtonLabel(lesson.concept, label),
+              onclick: () => { if (status !== 'locked') startLesson(lesson); },
+            },
+            h('span', { class: 'lesson-name' }, lesson.concept),
+            h('span', { class: 'tag' }, status === 'done' ? `\u2713 ${label}` : label)
+          )
+        );
+      })
+    )
+  );
+}
+
+function startLesson(lesson) {
+  state.notice = '';
+  state.view = { name: 'lesson', lessonId: lesson.id, step: 'see' };
+  render();
+}
+
+// Try it: the lesson's three practice plays on the normal play screen (same scoring, saved as normal answers).
+function startTry(lesson) {
+  const ids = lesson.tryIt.filter((id) => byIdNow().has(id));
+  if (ids.length === 0) return startProve(lesson);
+  startRun({ name: 'play', source: 'lesson', stage: 'try', lessonId: lesson.id, level: lesson.level, ids }, 0);
+}
+
+function startProve(lesson) {
+  if (!byIdNow().has(lesson.proveIt)) return goHome(T.lessonLost);
+  startRun({ name: 'play', source: 'lesson', stage: 'prove', lessonId: lesson.id, level: lesson.level, ids: [lesson.proveIt] }, 0);
+}
+
+// The end of a Try it run goes on to Prove it; the end of Prove it marks the lesson done when it was right.
+function finishLessonRun(view) {
+  const lesson = lessonById(view.lessonId);
+  if (!lesson) {
+    goHome(T.lessonLost);
+    return;
+  }
+  const { action } = nextAfterRun(view, answersFor(), lesson);
+  if (action === 'prove') {
+    if (!byIdNow().has(lesson.proveIt)) return goHome(T.lessonLost);
+    state.view = arrangeAt({ name: 'play', source: 'lesson', stage: 'prove', lessonId: lesson.id, level: lesson.level, ids: [lesson.proveIt] }, 0);
+    return;
+  }
+  if (action !== 'done') {
+    goHome(T.lessonProveMissed(lesson.concept));
+    return;
+  }
+  state.progress = setLessonDone(state.progress, state.sport, lesson.id);
+  save();
+  const next = lessonAfter(lessonsNow(), lesson);
+  goHome(next ? T.lessonDoneNext(lesson.concept, next.concept) : T.lessonDoneLast(lesson.concept));
+}
+
+function lessonView() {
+  const v = state.view;
+  const lesson = lessonById(v.lessonId);
+  const ids = lesson ? [lesson.see.playId, lesson.spot.playId, ...lesson.whatIf.map((o) => o.playId), ...lesson.tryIt, lesson.proveIt] : [];
+  if (!lesson || !ids.every((id) => byIdNow().has(id) && drawable(byIdNow().get(id)))) {
+    goHome(T.lessonLost);
+    return mainContent();
+  }
+  return lessonScreen({
+    lesson,
+    step: v.step,
+    playById: (id) => byIdNow().get(id),
+    makeBoard: (play, opts) => boardFor(play, opts),
+    reduced: reducedMotion,
+    setBoard: (b) => { state.board = b; },
+    setCleanup: (fn) => { state.stopClock = () => { state.stopClock = null; fn(); }; },
+    goStep: (step) => { state.view = { ...v, step }; render(); },
+    goTry: () => startTry(lesson),
+    leave: () => { goHome(); render(); },
+  });
+}
+
 // ---------- level list ----------
 
 function levelCard(level) {
@@ -282,6 +393,8 @@ function levelCard(level) {
     return card;
   }
   card.append(h('p', { class: 'muted' }, T.levelProgress(stats.answered, stats.total, stats.right)));
+  const lessons = lessonsBlock(level);
+  if (lessons) card.append(lessons);
   const list = levelPlays(plays, level);
   let start = list.findIndex((p) => !answers[p.id]);
   let label = T.levelContinue;
@@ -328,7 +441,7 @@ function startDaily() {
   const dateKey = localDateKey(new Date());
   const sports = dailySports();
   const entries = [];
-  for (const sport of sports) for (const p of state.datas[sport].plays) entries.push({ sport, id: p.id });
+  for (const sport of sports) for (const p of dailyPlays(state.datas[sport].plays)) entries.push({ sport, id: p.id });
   const five = dailyFive(entries, dateKey);
   if (five.length === 0) {
     state.notice = T.dailyUnavailable;
@@ -559,6 +672,8 @@ function playScreen() {
               state.view = arrangeAt(v, v.index + 1);
             } else if (fromReview) {
               goHome(T.reviewDone(reviewCount(data.plays, reviewFor())));
+            } else if (v.source === 'lesson') {
+              finishLessonRun(v);
             } else if (v.source === 'practice' || v.source === 'daily') {
               finishQuickRun(v);
             } else {
@@ -567,7 +682,7 @@ function playScreen() {
             render();
           },
         },
-        last ? (fromReview ? T.finishReview : v.source === 'practice' || v.source === 'daily' ? T.finishRun : T.finishLevel) : T.next
+        last ? (fromReview ? T.finishReview : v.source === 'lesson' ? (v.stage === 'try' ? T.lessonToProve : T.lessonFinish) : v.source === 'practice' || v.source === 'daily' ? T.finishRun : T.finishLevel) : T.next
       )
     );
     // On a timeout the feedback card already says time was up, so nothing replaces the buttons.
@@ -609,6 +724,10 @@ function playScreen() {
   if (fromReview) chipText = `${T.reviewShort} · ${counter}`;
   else if (v.source === 'practice') chipText = `${T.practiceShort} · ${familyName(v.family)} · ${counter}`;
   else if (v.source === 'daily') chipText = `${T.dailyShort} · ${counter}`;
+  else if (v.source === 'lesson') {
+    const lesson = lessonById(v.lessonId);
+    chipText = T.lessonPlayChip(T.lessonSteps[v.stage === 'prove' ? 4 : 3], lesson ? lesson.concept : '', counter);
+  }
   const situation =
     play.mode === 'call'
       ? h('div', { class: 'situation-card' }, h('p', { class: 'situation' }, play.situation), formation ? h('p', { class: 'muted' }, T.formationLine(formation.name)) : null)
@@ -704,10 +823,10 @@ function drawable(play) {
     data.formations.find((f) => f.id === play.formationId) && data.looks.find((l) => l.id === play.lookId));
 }
 
-function boardFor(play) {
-  if (state.sport === 'basketball') return createCourtBoard(play);
+function boardFor(play, opts) {
+  if (state.sport === 'basketball') return createCourtBoard(play, opts);
   const data = dataNow();
-  return createBoard(play, data.formations.find((f) => f.id === play.formationId), data.looks.find((l) => l.id === play.lookId));
+  return createBoard(play, data.formations.find((f) => f.id === play.formationId), data.looks.find((l) => l.id === play.lookId), opts);
 }
 
 // 10 looks in 60 seconds. Each look shows the pre-snap board and the play's own choices; right or
@@ -1044,6 +1163,7 @@ function aboutScreen() {
           h('ul', { class: 'about-list' }, ...LEVELS.map((n) => h('li', null, T.levelNames[key][n])))))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.quickTitle),
       h('ul', { class: 'about-list' }, ...T.aboutQuick.map((line) => h('li', null, line)))),
+    h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutLessonsTitle), h('p', { class: 'about-text' }, T.aboutLessons)),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutHarderTitle),
       h('ul', { class: 'about-list' }, ...T.aboutHarder.map((line) => h('li', null, line)))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutCreditTitle), h('p', { class: 'about-text' }, T.aboutCredit)),
@@ -1060,6 +1180,7 @@ function mainContent() {
   if (state.failed[state.sport]) return h('p', { class: 'notice', role: 'alert' }, T.loadError);
   if (!dataNow()) return h('p', { class: 'muted' }, T.loading);
   if (state.view.name === 'play') return playScreen();
+  if (state.view.name === 'lesson') return lessonView();
   if (state.view.name === 'rapid') return rapidScreen();
   if (state.tab === 'review') return reviewScreen();
   if (state.tab === 'glossary') return glossaryScreen();
@@ -1097,6 +1218,16 @@ async function loadSport(sport) {
     state.progress = withOpenedLevels(state.progress, sport, data.plays);
   } catch {
     state.failed[sport] = true;
+    return;
+  }
+  // The lessons are their own file: if they will not load, the plays still work and no lessons show.
+  try {
+    const res = await fetch(`data/lessons-${sport}.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    const lessons = await res.json();
+    state.lessons[sport] = Array.isArray(lessons.lessons) ? lessons.lessons : [];
+  } catch {
+    state.lessons[sport] = [];
   }
 }
 
