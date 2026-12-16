@@ -1,0 +1,240 @@
+// Boards: draw the field (football) or the court (basketball) and the players as SVG, and run the
+// play animation. Both sports share one assemble() so the marks, trails and timing are the same code.
+import { s } from './dom.js';
+import { boardGeometry, boardMarks, partialPath, pointAlong, ease } from './geometry.js';
+import { T } from './text.js';
+import { LABEL_R, placeLabels } from './labels.js';
+import { courtGeometry, courtLines } from './court.js';
+import { ballPlan, ballPosition, ballOffset, BALL_R } from './ball.js';
+
+export const ANIMATION_MS = 3000;
+
+function fmt(n) {
+  return Math.round(n * 10) / 10;
+}
+
+// place = { anchor, dx, dy } for a labeled mark, or undefined for a mark drawn without a label.
+function drawMark(mark, place) {
+  const r = LABEL_R;
+  const shape =
+    mark.side === 'offense'
+      ? s('circle', { r, class: 'mark-shape' })
+      : s('path', { d: `M${-r} ${-r}L${r} ${r}M${r} ${-r}L${-r} ${r}`, class: 'mark-shape' });
+  const label = place
+    ? s('text', { class: 'mark-label', x: place.dx, y: place.dy, 'text-anchor': place.anchor }, mark.id)
+    : null;
+  return s('g', { class: `mark mark-${mark.side}`, 'data-id': mark.id, 'data-side': mark.side }, shape, label);
+}
+
+// The pieces that differ by sport:
+//  width, height   the drawing size
+//  project(x, y)   data coordinates to drawing units
+//  decor           SVG nodes for the field or court lines
+//  marks           [{ id, role, side, x, y }] for every player
+//  label           the screen reader label
+//  ball            a ballPlan, or null when the sport draws no ball
+function assemble(play, view) {
+  const { project, marks, ball } = view;
+  const svg = s('svg', {
+    class: 'board-svg',
+    viewBox: `0 0 ${fmt(view.width)} ${fmt(view.height)}`,
+    role: 'img',
+    'aria-label': view.label,
+    preserveAspectRatio: 'xMidYMid meet',
+  });
+  svg.append(s('rect', { class: 'field-bg', x: 0, y: 0, width: fmt(view.width), height: fmt(view.height) }));
+  svg.append(...view.decor);
+
+  // A pass or shot the ball plan turns into the ball's flight is not also a walk by the player.
+  const flightAction = ball && ball.flight ? ball.flight.action : null;
+  const actions = [
+    ...(play.offenseActions || []).map((a) => ({ ...a, side: 'offense', orig: a })),
+    ...(play.defenseActions || []).map((a) => ({ ...a, side: 'defense', orig: a })),
+  ].filter((a) => Array.isArray(a.path) && a.path.length >= 2 && a.orig !== flightAction);
+
+  const trailLayer = s('g', { class: 'trails' });
+  const trails = actions.map((a) => {
+    const el = s('polyline', { class: `trail trail-${a.side}`, points: '' });
+    trailLayer.append(el);
+    return el;
+  });
+  svg.append(trailLayer);
+
+  const markLayer = s('g', { class: 'marks' });
+  const markEls = new Map();
+  const inUnits = marks.map((m) => { const [x, y] = project(m.x, m.y); return { ...m, x, y }; });
+  const places = placeLabels(inUnits);
+  const ballAt = ball ? ballOffset(inUnits, places, ball.holder) : null;
+  const at = (x, y) => {
+    const [px, py] = project(x, y);
+    return `translate(${fmt(px)} ${fmt(py)})`;
+  };
+  marks.forEach((m, i) => {
+    const el = drawMark(m, places.get(i));
+    el.setAttribute('transform', at(m.x, m.y));
+    markLayer.append(el);
+    markEls.set(`${m.side}:${m.id}`, el);
+  });
+  svg.append(markLayer);
+
+  // The ball sits just above the player who has it.
+  let ballEl = null;
+  if (ball) {
+    ballEl = s(
+      'g',
+      { class: 'ball', 'data-ball': ball.holder },
+      s('circle', { r: BALL_R, class: 'ball-shape' }),
+      s('path', { d: `M${-BALL_R} 0H${BALL_R}M0 ${-BALL_R}V${BALL_R}`, class: 'ball-seam' })
+    );
+    svg.append(ballEl);
+  }
+
+  const toPx = (pt) => {
+    const [px, py] = project(pt[0], pt[1]);
+    return `${fmt(px)},${fmt(py)}`;
+  };
+  const spotOf = new Map(marks.map((m) => [`${m.side}:${m.id}`, [m.x, m.y]]));
+  // The live spot of an offensive player: the last action that moves him, else his starting spot.
+  const markAt = (id, f) => {
+    let spot = spotOf.get(`offense:${id}`);
+    for (const a of actions) if (a.side === 'offense' && a.player === id) spot = pointAlong(a.path, f);
+    return spot;
+  };
+  function placeBall(f) {
+    if (!ballEl) return;
+    const [x, y] = ballPosition(ball, f, markAt);
+    const [px, py] = project(x, y);
+    ballEl.setAttribute('transform', `translate(${fmt(px + ballAt.dx)} ${fmt(py + ballAt.dy)})`);
+  }
+  placeBall(0);
+  let raf = 0;
+
+  function setProgress(f) {
+    actions.forEach((a, i) => {
+      trails[i].setAttribute('points', f > 0 ? partialPath(a.path, f).map(toPx).join(' ') : '');
+      const el = markEls.get(`${a.side}:${a.player}`);
+      if (el) {
+        const p = pointAlong(a.path, f);
+        el.setAttribute('transform', at(p[0], p[1]));
+      }
+    });
+    placeBall(f);
+  }
+
+  // Back to the spots before the snap, no trails.
+  function reset() {
+    stop();
+    for (const m of marks) markEls.get(`${m.side}:${m.id}`).setAttribute('transform', at(m.x, m.y));
+    trails.forEach((t) => t.setAttribute('points', ''));
+    placeBall(0);
+  }
+
+  function stop() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  // Runs every path at once over about 3 seconds. With reduced motion, jumps to the end.
+  function run({ reduced, onDone } = {}) {
+    stop();
+    if (reduced) {
+      setProgress(1);
+      if (onDone) onDone();
+      return;
+    }
+    setProgress(0);
+    let start = null;
+    const frame = (now) => {
+      if (start === null) start = now;
+      const t = (now - start) / ANIMATION_MS;
+      setProgress(ease(t));
+      if (t < 1) raf = requestAnimationFrame(frame);
+      else {
+        raf = 0;
+        setProgress(1);
+        if (onDone) onDone();
+      }
+    };
+    raf = requestAnimationFrame(frame);
+  }
+
+  return {
+    el: svg,
+    setProgress,
+    reset,
+    run,
+    stop,
+    counts: {
+      offense: marks.filter((m) => m.side === 'offense').length,
+      defense: marks.filter((m) => m.side === 'defense').length,
+    },
+  };
+}
+
+// Football: returns { el, setProgress(f), reset(), run(), stop(), counts }.
+export function createBoard(play, formation, look) {
+  const g = boardGeometry(play, formation, look);
+  const { offense, defense } = boardMarks(formation, look);
+
+  const lines = s('g', { class: 'field-lines' });
+  for (const y of g.yardLines) {
+    lines.append(s('line', { class: 'yard-line', x1: 0, x2: fmt(g.width), y1: fmt(g.sy(y)), y2: fmt(g.sy(y)) }));
+  }
+  for (const y of g.ticks) {
+    for (const hx of [g.hashLeft, g.hashRight]) {
+      lines.append(
+        s('line', {
+          class: 'hash-tick',
+          x1: fmt(g.sx(hx) - 3),
+          x2: fmt(g.sx(hx) + 3),
+          y1: fmt(g.sy(y)),
+          y2: fmt(g.sy(y)),
+        })
+      );
+    }
+  }
+  for (const sl of [g.leftSideline, g.rightSideline]) {
+    lines.append(s('line', { class: 'sideline', x1: fmt(g.sx(sl)), x2: fmt(g.sx(sl)), y1: 0, y2: fmt(g.height) }));
+  }
+  lines.append(s('line', { class: 'los', x1: 0, x2: fmt(g.width), y1: fmt(g.sy(0)), y2: fmt(g.sy(0)) }));
+
+  return assemble(play, {
+    width: g.width,
+    height: g.height,
+    project: (x, y) => [g.sx(x), g.sy(y)],
+    decor: [lines],
+    marks: [...offense, ...defense],
+    label: T.boardLabel(play.title, play.situation),
+    ball: null,
+  });
+}
+
+// Every basketball mark before the play: 5 O's then 5 X's.
+export function courtMarks(play) {
+  return [
+    ...play.offense.map((p) => ({ id: p.id, role: p.role, x: p.x, y: p.y, side: 'offense' })),
+    ...play.defense.map((p) => ({ id: p.id, role: p.role, x: p.x, y: p.y, side: 'defense' })),
+  ];
+}
+
+// Basketball: half court, or the full court on its side when the play goes past half court.
+export function createCourtBoard(play) {
+  const g = courtGeometry(play);
+  const lines = s('g', { class: 'court-lines' });
+  for (const ln of courtLines(play)) {
+    const pts = ln.points.map(([x, y]) => {
+      const [px, py] = g.project(x, y);
+      return `${fmt(px)},${fmt(py)}`;
+    });
+    lines.append(s('polyline', { class: ln.cls, points: pts.join(' ') }));
+  }
+  return assemble(play, {
+    width: g.width,
+    height: g.height,
+    project: g.project,
+    decor: [lines],
+    marks: courtMarks(play),
+    label: T.courtLabel(play.title, play.situation, play.ballWith, g.full),
+    ball: ballPlan(play),
+  });
+}

@@ -1,0 +1,245 @@
+/* Light = whiteboard, dark = chalkboard. Follows the phone (prefers-color-scheme). */
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f2;
+  --ink: #1b2430;
+  --muted: #4a5160;
+  --card: #ffffff;
+  --border: #c9ccd2;
+  --strong-border: #1b2430;
+  --board: #fdfdfb;
+  --field-line: #c4c9d1;
+  --los: #2b6cb0;
+  --off: #1f5fb4;
+  --def: #c53030;
+  --chip: #e7ecf3;
+  --on-ink: #ffffff;
+  --btn: #ffffff;
+  --right: #1e6b3a;
+  --right-bg: #e6f4ea;
+  --wrong: #a12626;
+  --wrong-bg: #fbe9e9;
+  --focus: #0b57d0;
+  --bar-line: #d6d8dd;
+  --ball: #e07b1f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12201b;
+    --ink: #eef3ee;
+    --muted: #b8c9be;
+    --card: #1a2b24;
+    --border: #3b5a4b;
+    --strong-border: #cfe0d4;
+    --board: #1d3229;
+    --field-line: #4d6d5e;
+    --los: #9fd3ff;
+    --off: #f4f4ee;
+    --def: #ffd166;
+    --chip: #24382f;
+    --on-ink: #12201b;
+    --btn: #24382f;
+    --right: #8fe0a8;
+    --right-bg: #1d3a2b;
+    --wrong: #ffa8a8;
+    --wrong-bg: #3d2424;
+    --focus: #9fd3ff;
+    --bar-line: #2c463a;
+    --ball: #ff8a3d;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+#app {
+  max-width: 480px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[tabindex="-1"]:focus { outline: none; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* header */
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 8px; }
+.app-name { margin: 0; font-size: 18px; }
+.seg { display: flex; border: 1.5px solid var(--strong-border); border-radius: 10px; overflow: hidden; }
+.seg-btn {
+  min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--ink);
+  font-weight: 600; font-size: 15px; line-height: 1; font-family: inherit; cursor: pointer;
+}
+.seg-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+/* main */
+.main { flex: 1; min-width: 0; padding: 4px 16px 16px; overflow-wrap: anywhere; }
+.screen-title, .play-title { font-size: 20px; margin: 8px 0 4px; }
+.muted { color: var(--muted); margin: 4px 0 8px; }
+.card { background: var(--card); border: 1.5px solid var(--border); border-radius: 14px; padding: 14px; margin: 12px 0; }
+.card.is-locked { opacity: 1; border-style: dashed; }
+.level-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.level-name { font-size: 17px; margin: 0; }
+.chip { background: var(--chip); color: var(--ink); font-size: 13px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.notice { border: 1.5px solid var(--strong-border); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+
+/* buttons */
+.btn {
+  min-height: 48px; padding: 0 18px; border-radius: 12px; font-weight: 600; font-size: 16px; line-height: 1.2; font-family: inherit;
+  cursor: pointer; border: 2px solid var(--strong-border); background: var(--btn); color: var(--ink);
+}
+.btn.primary { background: var(--ink); color: var(--bg); }
+.btn.link { border-color: transparent; background: transparent; padding: 0 8px 0 0; text-decoration: underline; }
+.feedback .btn.primary { width: 100%; margin-top: 12px; }
+.btn.danger { background: var(--wrong); color: var(--on-ink); border-color: var(--wrong); }
+.btn.switch { width: 100%; text-align: left; }
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* play */
+.play-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* The board stays pinned at the top while the choices, verdict and replay scroll beneath it.
+   It never takes more than about 45 percent of the screen height (the board row is 48 px). */
+.board-sticky { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-top: 6px; }
+.board { border: 2px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--board); }
+.board svg { display: block; width: 100%; height: auto; max-height: calc(45vh - 56px); max-height: calc(45dvh - 56px); }
+.board-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; }
+.clock { margin: 0; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.clock-low { color: var(--wrong); }
+.hint-btn { margin: 4px 0; }
+.situation-card { margin: 4px 0; }
+.situation-card .situation, .situation-card .muted { margin: 2px 0; }
+.board-row .phase { margin: 0; }
+.situation { margin: 4px 0; color: var(--muted); }
+.question { margin: 8px 0; font-weight: 700; font-size: 18px; }
+.tells { border: 1.5px solid var(--border); border-radius: 12px; padding: 8px 12px; margin: 8px 0; background: var(--card); }
+.tells h3 { margin: 0 0 4px; font-size: 15px; }
+.tells ul { margin: 0; padding-left: 20px; }
+.choices { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 10px 0; }
+.choice {
+  min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 12px; cursor: pointer;
+  font-weight: 600; font-size: 16px; line-height: 1.25; font-family: inherit; background: var(--btn); color: var(--ink);
+  border: 2px solid var(--strong-border);
+}
+.answered-note { font-weight: 600; }
+
+/* feedback */
+.feedback { margin: 10px 0 16px; }
+.verdict { scroll-margin-top: calc(45vh + 16px); scroll-margin-top: calc(45dvh + 16px); font-size: 22px; margin: 4px 0; padding: 8px 12px; border-radius: 12px; border: 2px solid; }
+.verdict-right { color: var(--right); background: var(--right-bg); border-color: var(--right); }
+.verdict-wrong { color: var(--wrong); background: var(--wrong-bg); border-color: var(--wrong); }
+.feedback h4 { margin: 14px 0 4px; font-size: 16px; }
+.disagree { border-left: 4px solid var(--strong-border); padding-left: 10px; }
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.result { border: 1.5px solid var(--border); border-left-width: 6px; border-radius: 10px; padding: 8px 12px; background: var(--card); }
+.result-right { border-left-color: var(--right); }
+.result-wrong { border-left-color: var(--wrong); }
+.result.is-picked { border-color: var(--strong-border); border-left-width: 6px; }
+.result-head { margin: 0 0 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--chip); }
+.result-right .tag { color: var(--right); }
+.result-wrong .tag { color: var(--wrong); }
+.tag-yours { color: var(--ink) !important; border: 1.5px solid var(--strong-border); }
+.why { margin: 2px 0 0; color: var(--muted); }
+
+/* basketball court and ball */
+.court-edge, .court-line { fill: none; stroke: var(--field-line); stroke-width: 1.6; stroke-linejoin: round; }
+.court-edge { stroke-width: 2.5; }
+.court-rim { fill: none; stroke: var(--los); stroke-width: 1.6; }
+.ball-shape { fill: var(--ball); stroke: var(--ink); stroke-width: 1.2; }
+.ball-seam { fill: none; stroke: var(--ink); stroke-width: 0.9; }
+.pro-rules { margin: 4px 0; }
+
+/* board drawing */
+.field-bg { fill: var(--board); }
+.yard-line, .hash-tick, .sideline { stroke: var(--field-line); }
+.yard-line { stroke-width: 1.2; }
+.hash-tick { stroke-width: 1.2; }
+.sideline { stroke-width: 2.5; }
+.los { stroke: var(--los); stroke-width: 2.2; stroke-dasharray: 7 5; }
+.mark-offense .mark-shape { fill: none; stroke: var(--off); stroke-width: 2.4; }
+.mark-defense .mark-shape { fill: none; stroke: var(--def); stroke-width: 2.6; stroke-linecap: round; }
+.mark-label { font: 700 10px sans-serif; fill: var(--muted); paint-order: stroke; stroke: var(--board); stroke-width: 2px; stroke-linejoin: round; pointer-events: none; }
+.trail { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.75; }
+.trail-offense { stroke: var(--off); stroke-dasharray: 4 3; }
+.trail-defense { stroke: var(--def); }
+
+.bar {
+  position: sticky; bottom: 0; display: flex; background: var(--bg); border-top: 1px solid var(--bar-line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bar-btn {
+  flex: 1; min-width: 0; padding: 0 2px; min-height: 52px; border: 0; background: transparent; color: var(--muted);
+  font-weight: 600; font-size: 14px; line-height: 1; font-family: inherit; cursor: pointer;
+}
+.bar-btn[aria-current="page"] { color: var(--ink); box-shadow: inset 0 3px 0 var(--ink); }
+
+.noscript { padding: 16px; }
+
+/* update banner and About */
+.update-banner {
+  display: block; width: 100%; min-height: 48px; padding: 8px 16px; border: 0; border-bottom: 2px solid var(--strong-border);
+  background: var(--ink); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; text-align: center;
+}
+.about-list { margin: 6px 0; padding-left: 22px; }
+.about-list li { margin: 4px 0; }
+.about-text { margin: 6px 0; }
+
+/* glossary */
+.search {
+  width: 100%; min-height: 48px; padding: 0 12px; margin: 6px 0 10px; font: inherit; border-radius: 12px;
+  border: 2px solid var(--strong-border); background: var(--btn); color: var(--ink);
+}
+.glossary-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.glossary-item { border: 1.5px solid var(--border); border-radius: 10px; padding: 8px 12px; background: var(--card); }
+.glossary-item .why { margin: 2px 0 0; }
+.term {
+  display: inline; position: relative; padding: 0 1px; margin: 0 10px; border: 0; border-bottom: 2px dotted var(--focus);
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+/* Text with terms in it gets a taller line (1.9), and a term's tap area is exactly one line tall
+   (1.9em), so the areas of terms on neighboring lines never overlap. The area is at least 44 px wide,
+   and the 10 px margin on each side of a term keeps two terms side by side from overlapping. */
+.has-terms { line-height: 1.9; }
+.term::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: calc(100% + 8px); min-width: 44px; height: 1.9em;
+  transform: translate(-50%, -50%);
+}
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.sheet {
+  width: 100%; max-width: 480px; background: var(--card); color: var(--ink); border: 2px solid var(--strong-border);
+  border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+.sheet-term { margin: 0 0 6px; font-size: 20px; }
+.sheet-plain { margin: 0 0 12px; font-size: 17px; }
+.sheet .btn { width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; transition: none !important; }
+}
+
+/* "Words in this text": full-size buttons under a text that links terms. */
+.terms-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.terms-row-label { font-size: 14px; color: var(--muted); }
+.term-chip {
+  min-height: 44px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--strong-border);
+  background: var(--btn); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer;
+}
