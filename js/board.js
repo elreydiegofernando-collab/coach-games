@@ -57,9 +57,10 @@ function assemble(play, view, opts = {}) {
     ...(play.defenseActions || []).map((a) => ({ ...a, side: 'defense', orig: a })),
   ].filter((a) => Array.isArray(a.path) && a.path.length >= 2 && a.orig !== flightAction);
 
+  const trailBase = (a) => `trail trail-${a.side}`; // a trail's own classes; spotlight adds is-focus on top
   const trailLayer = s('g', { class: 'trails' });
   const trails = actions.map((a) => {
-    const el = s('polyline', { class: `trail trail-${a.side}`, points: '' });
+    const el = s('polyline', { class: trailBase(a), points: '', 'data-player': a.side === 'defense' ? a.player : false });
     trailLayer.append(el);
     return el;
   });
@@ -183,9 +184,14 @@ function assemble(play, view, opts = {}) {
   }
 
   // Rings the marks with these ids and clears every other ring (only on an interactive board).
-  function ring(ids) {
+  // Marks named in keyIds get a dashed ring instead, so a person's own player and his key look different.
+  function ring(ids, keyIds) {
     const on = new Set(ids || []);
-    ringEls.forEach((r) => r.setAttribute('class', on.has(r.getAttribute('data-ring')) ? 'mark-ring is-on' : 'mark-ring'));
+    const keys = new Set(keyIds || []);
+    ringEls.forEach((r) => {
+      const id = r.getAttribute('data-ring');
+      r.setAttribute('class', keys.has(id) ? 'mark-ring is-on is-key' : on.has(id) ? 'mark-ring is-on' : 'mark-ring');
+    });
   }
 
   // Sizes each tap area from the board as it is really drawn, so it stays 44 px across (a no-op without a layout).
@@ -194,6 +200,32 @@ function assemble(play, view, opts = {}) {
     const box = svg.getBoundingClientRect();
     const r = fittedHitRadius(box.width, box.height, view.width, view.height);
     hitEls.forEach((c) => c.setAttribute('r', r));
+  }
+
+  // Puts one mark at a spot in data coordinates (Draw it). Nothing else on the board moves.
+  function moveMark(side, id, x, y) {
+    const el = markEls.get(`${side}:${id}`);
+    if (el) el.setAttribute('transform', at(x, y));
+  }
+
+  // A group on top of the marks for a screen's own drawing (Draw it's guesses). Made only when asked for.
+  function addLayer(cls) {
+    const layer = s('g', { class: cls });
+    svg.append(layer);
+    return layer;
+  }
+
+  // Player's-eye: dims every other mark and path so the run is seen from one defender's side. spotlight(null) clears it.
+  function spotlight(id) {
+    svg.setAttribute('class', id ? 'board-svg has-focus' : 'board-svg');
+    for (const [key, el] of markEls) {
+      const mine = id && key === `defense:${id}`;
+      el.setAttribute('class', `mark mark-${el.getAttribute('data-side')}${mine ? ' is-focus' : ''}`);
+    }
+    trails.forEach((tr, i) => {
+      const mine = id && tr.getAttribute('data-player') === id;
+      tr.setAttribute('class', `${trailBase(actions[i])}${mine ? ' is-focus' : ''}`);
+    });
   }
 
   // Moves the paths from one fraction to another (0 is before the snap, 1 is the end) and stops there.
@@ -232,6 +264,12 @@ function assemble(play, view, opts = {}) {
     fitHits,
     stop,
     marks,
+    project,
+    width: view.width,
+    height: view.height,
+    moveMark,
+    addLayer,
+    spotlight,
     counts: {
       offense: marks.filter((m) => m.side === 'offense').length,
       defense: marks.filter((m) => m.side === 'defense').length,

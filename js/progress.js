@@ -17,9 +17,11 @@ export const SPORTS = ['football', 'basketball'];
 //   settings.dailyBoth: true mixes both sports into the Daily five (default false: the sport shown)
 // Added in version 1.3.0 (V7 Learn; same key and version number, old saves load with an empty list):
 //   sports[s].lessons: [lesson ids]  (lessons finished by a right Prove it answer)
+// Added in version 1.4.0 (V6 Draw it; same key and version number, old saves load with an empty record):
+//   sports[s].draw: { [playId]: { right, total } }  (the best Draw it score for each play)
 export function emptyProgress() {
   const sports = {};
-  for (const s of SPORTS) sports[s] = { answers: {}, review: {}, opened: [], rapid: { best: null }, lessons: [] };
+  for (const s of SPORTS) sports[s] = { answers: {}, review: {}, opened: [], rapid: { best: null }, lessons: [], draw: {} };
   return { version: VERSION, settings: { clock: true, dailyBoth: false }, daily: { last: null, streak: 0 }, sports };
 }
 
@@ -37,6 +39,9 @@ const validBest = (b) => b === null || (isObj(b) && Number.isInteger(b.score) &&
 const validDateKey = (k) => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k);
 const validDaily = (d) => isObj(d) && (d.last === null || validDateKey(d.last)) && Number.isInteger(d.streak) && d.streak >= 0;
 const validBox = (b) => Number.isInteger(b) && b >= 1 && b <= 3;
+const validDrawScore = (b) => isObj(b) && Number.isInteger(b.right) && Number.isInteger(b.total) && b.total >= 1 && b.total <= 30 &&
+  b.right >= 0 && b.right <= b.total;
+const validDrawKey = (id) => validLessonId(id) && id !== '__proto__';
 const validLevel = (n) => Number.isInteger(n) && n >= 1 && n <= 9;
 const validLessonId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 40;
 const cleanLessons = (list) => [...new Set(list.filter(validLessonId))].slice(0, 200);
@@ -56,6 +61,10 @@ export function isValidProgress(p) {
     if (sp.opened !== undefined && (!Array.isArray(sp.opened) || !sp.opened.every(validLevel))) return false;
     if (sp.rapid !== undefined && (!isObj(sp.rapid) || (sp.rapid.best !== undefined && !validBest(sp.rapid.best)))) return false;
     if (sp.lessons !== undefined && (!Array.isArray(sp.lessons) || !sp.lessons.every(validLessonId))) return false;
+    if (sp.draw !== undefined) {
+      if (!isObj(sp.draw)) return false;
+      for (const id of Object.keys(sp.draw)) if (!validDrawKey(id) || !validDrawScore(sp.draw[id])) return false;
+    }
   }
   if (p.settings !== undefined) {
     if (!isObj(p.settings)) return false;
@@ -86,6 +95,11 @@ export function repairProgress(p) {
     }
     if (Array.isArray(sp.opened)) out.sports[s].opened = cleanLevels(sp.opened);
     if (Array.isArray(sp.lessons)) out.sports[s].lessons = cleanLessons(sp.lessons);
+    if (isObj(sp.draw)) {
+      for (const id of Object.keys(sp.draw).slice(0, 400)) {
+        if (validDrawKey(id) && validDrawScore(sp.draw[id])) out.sports[s].draw[id] = { right: sp.draw[id].right, total: sp.draw[id].total };
+      }
+    }
     if (isObj(sp.rapid) && isObj(sp.rapid.best) && validBest(sp.rapid.best)) {
       const b = sp.rapid.best;
       out.sports[s].rapid = { best: { score: b.score, right: b.right, looks: b.looks } };
@@ -130,6 +144,7 @@ function copyProgress(progress) {
       opened: Array.isArray(sp.opened) ? [...sp.opened] : [],
       rapid: { best: sp.rapid && sp.rapid.best ? { ...sp.rapid.best } : null },
       lessons: Array.isArray(sp.lessons) ? [...sp.lessons] : [],
+      draw: { ...(sp.draw || {}) },
     };
   }
   return next;
@@ -175,6 +190,19 @@ export function setLessonDone(progress, sport, lessonId) {
   return next;
 }
 
+// Returns a new progress object with this play's best Draw it score kept: a new score replaces the saved one only
+// when its share right is higher. A score that is not { right, total } in range changes nothing.
+export function setDrawBest(progress, sport, playId, score) {
+  checkSport(sport);
+  const next = copyProgress(progress);
+  if (!validDrawKey(playId) || !validDrawScore(score)) return next;
+  const prev = next.sports[sport].draw[playId];
+  if (!prev || score.right * prev.total > prev.right * score.total) {
+    next.sports[sport].draw[playId] = { right: score.right, total: score.total };
+  }
+  return next;
+}
+
 // Returns a new progress object with one setting changed (settings are kept for both sports).
 export function setClockSetting(progress, on) {
   const next = copyProgress(progress);
@@ -204,11 +232,11 @@ export function setDailyBoth(progress, on) {
   return next;
 }
 
-// Returns a new progress object with one sport erased (answers, review, Rapid reads best and lessons done); the
+// Returns a new progress object with one sport erased (answers, review, Rapid reads best, lessons done and Draw it scores); the
 // other sport, the Daily five streak and the settings stay.
 export function resetSport(progress, sport) {
   checkSport(sport);
   const next = copyProgress(progress);
-  next.sports[sport] = { answers: {}, review: {}, opened: [], rapid: { best: null }, lessons: [] };
+  next.sports[sport] = { answers: {}, review: {}, opened: [], rapid: { best: null }, lessons: [], draw: {} };
   return next;
 }

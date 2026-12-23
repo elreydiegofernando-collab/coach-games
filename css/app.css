@@ -275,3 +275,18 @@ body {
 .mark[role="button"]:focus-visible .mark-hit { stroke: var(--focus); stroke-width: 2; stroke-dasharray: 4 3; }
 .mark-ring { display: none; fill: none; stroke: var(--focus); stroke-width: 2.6; pointer-events: none; }
 .mark-ring.is-on { display: inline; }
+
+/* Draw it and Player's-eye (V6) */
+.board-draw svg { touch-action: none; user-select: none; -webkit-user-select: none; }
+.draw-row .btn { flex: 1 1 0; }
+.after-row { margin: 12px 0 0; }
+.after-row .btn { flex: 1 1 0; }
+.mark-ring.is-key { stroke-dasharray: 5 3; }
+.guess { pointer-events: none; }
+.guess-shape { fill: var(--board); stroke: var(--def); stroke-width: 2.4; stroke-dasharray: 3 2; }
+.guess.is-ok .guess-shape { fill: var(--def); stroke-dasharray: none; }
+.guess-label { font: 700 10px sans-serif; fill: var(--muted); paint-order: stroke; stroke: var(--board); stroke-width: 2px; pointer-events: none; }
+.guess-line { stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 4 3; fill: none; pointer-events: none; }
+.guess-line.is-ok { stroke: var(--right); }
+.board-svg.has-focus .mark:not(.is-focus), .board-svg.has-focus .trail:not(.is-focus) { opacity: 0.25; }
+.board-svg.has-focus .trail.is-focus { stroke-width: 3.2; }

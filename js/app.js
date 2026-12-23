@@ -4,9 +4,13 @@ import { h, fill, setInert } from './dom.js';
 import { T } from './text.js';
 import { createBoard, createCourtBoard } from './board.js';
 import { lessonScreen } from './lessonscreen.js';
+import { drawScreen } from './drawscreen.js';
+import { eyeScreen } from './eyescreen.js';
+import { drawTargets, isBetterDraw, nextDrawPlay } from './drawit.js';
+import { defenderJobs, eyeSubjects, pickEyePlay } from './eyes.js';
 import { lessonsForLevel, lessonStatus, lessonCounts, lessonAfter, nextAfterRun } from './lessons.js';
 import {
-  loadProgress, saveProgress, setClockSetting, resetSport, setRapidBest, setDaily, setDailyBoth, setLessonDone, STORAGE_KEY, SPORTS,
+  loadProgress, saveProgress, setClockSetting, resetSport, setRapidBest, setDaily, setDailyBoth, setLessonDone, setDrawBest, STORAGE_KEY, SPORTS,
 } from './progress.js';
 import { LEVELS, levelPlays, levelStats, isLevelOpen, percentRight, withOpenedLevels } from './levels.js';
 import { prepareChoices, answerAt, resolveAnswer } from './answering.js';
@@ -366,6 +370,89 @@ function lessonView() {
   });
 }
 
+// ---------- Draw it and Player's-eye (V6) ----------
+
+// A play's defense as marks ({ id, role, x, y, side }), without building a board.
+function defendersOf(play) {
+  const rows = state.sport === 'basketball'
+    ? play.defense
+    : (dataNow().looks.find((l) => l.id === play.lookId) || {}).players;
+  return (rows || []).map((p) => ({ id: p.id, role: p.role, x: p.x, y: p.y, side: 'defense' }));
+}
+
+const canDraw = (play) => drawable(play) && drawTargets(play, defendersOf(play)).length > 0;
+const canEye = (play) => drawable(play) && eyeSubjects(defenderJobs(play, defendersOf(play))).length > 0;
+const openPlaysNow = () => dataNow().plays.filter((p) => levelIsOpen(p.level));
+const drawBestFor = () => state.progress.sports[state.sport].draw || {};
+
+function startDraw(play, back = null) {
+  state.notice = '';
+  state.view = { name: 'draw', playId: play.id, back };
+  render();
+}
+
+function startEye(play, back = null) {
+  state.notice = '';
+  state.view = { name: 'eye', playId: play.id, back };
+  render();
+}
+
+function leaveExtra(back) {
+  if (back) back.run();
+  else goHome();
+  render();
+}
+
+function drawView() {
+  const v = state.view;
+  const play = byIdNow().get(v.playId);
+  if (!play || !canDraw(play)) {
+    goHome(T.drawLost);
+    return mainContent();
+  }
+  const candidates = () => openPlaysNow().filter(canDraw);
+  return drawScreen({
+    play,
+    sport: state.sport,
+    makeBoard: (p, opts) => boardFor(p, opts),
+    reduced: reducedMotion,
+    setBoard: (b) => { state.board = b; },
+    setCleanup: (fn) => { state.stopClock = () => { state.stopClock = null; fn(); }; },
+    saveScore: (score) => {
+      const prev = drawBestFor()[play.id] || null;
+      state.progress = setDrawBest(state.progress, state.sport, play.id, score);
+      save();
+      return { newBest: isBetterDraw(prev, score), best: drawBestFor()[play.id] || null };
+    },
+    chip: v.back ? T.drawShort : T.drawChip(play.id),
+    leaveLabel: v.back ? v.back.label : T.back,
+    leave: () => leaveExtra(v.back),
+    nextPlay: () => (v.back ? null : nextDrawPlay(candidates(), drawBestFor(), play.id)),
+    goNext: (next) => startDraw(next, null),
+  });
+}
+
+function eyeView() {
+  const v = state.view;
+  const play = byIdNow().get(v.playId);
+  if (!play || !canEye(play)) {
+    goHome(T.eyeNone);
+    return mainContent();
+  }
+  return eyeScreen({
+    play,
+    makeBoard: (p, opts) => boardFor(p, opts),
+    reduced: reducedMotion,
+    setBoard: (b) => { state.board = b; },
+    setCleanup: (fn) => { state.stopClock = () => { state.stopClock = null; fn(); }; },
+    chip: T.eyeChip,
+    leaveLabel: v.back ? v.back.label : T.back,
+    leave: () => leaveExtra(v.back),
+    nextPlay: () => (v.back ? null : pickEyePlay(openPlaysNow().filter(canEye), play.id, Math.random())),
+    goNext: (next) => startEye(next, null),
+  });
+}
+
 // ---------- level list ----------
 
 function levelCard(level) {
@@ -481,6 +568,33 @@ function weakSpotCard(headingTag) {
   return card;
 }
 
+function drawCard() {
+  const plays = openPlaysNow().filter(canDraw);
+  const best = drawBestFor();
+  const done = plays.filter((p) => best[p.id]).length;
+  const first = nextDrawPlay(plays, best);
+  return h(
+    'div',
+    { class: 'card quick' },
+    h('h4', { class: 'level-name' }, T.drawTitle),
+    h('p', { class: 'muted' }, T.drawBlurb),
+    first ? h('p', { class: 'muted' }, T.drawCount(done, plays.length)) : h('p', { class: 'muted' }, T.drawNone),
+    first ? h('button', { type: 'button', class: 'btn primary', onclick: () => startDraw(first) }, T.drawStart) : null
+  );
+}
+
+function eyeCard() {
+  const plays = openPlaysNow().filter(canEye);
+  return h(
+    'div',
+    { class: 'card quick' },
+    h('h4', { class: 'level-name' }, T.eyeTitle),
+    h('p', { class: 'muted' }, T.eyeBlurb),
+    plays.length === 0 ? h('p', { class: 'muted' }, T.eyeNone) : null,
+    plays.length > 0 ? h('button', { type: 'button', class: 'btn primary', onclick: () => startEye(pickEyePlay(plays, null, Math.random())) }, T.eyeStart) : null
+  );
+}
+
 function quickGames() {
   const sport = state.sport;
   const best = state.progress.sports[sport].rapid.best;
@@ -506,7 +620,9 @@ function quickGames() {
       doneToday(daily, today) ? h('p', { class: 'muted' }, T.dailyDone) : null,
       h('button', { type: 'button', class: 'btn primary', onclick: () => startDaily() }, doneToday(daily, today) ? T.dailyAgain : T.dailyStart)
     ),
-    weakSpotCard('h4')
+    weakSpotCard('h4'),
+    drawCard(),
+    eyeCard()
   );
   return wrap;
 }
@@ -647,6 +763,24 @@ function playScreen() {
       })
     );
     const last = v.index + 1 >= v.ids.length;
+    // What the Next button does, so Draw it and Player's-eye can send the person on to it when they finish.
+    function advance() {
+      board.stop();
+      if (!last) {
+        state.view = arrangeAt(v, v.index + 1);
+      } else if (fromReview) {
+        goHome(T.reviewDone(reviewCount(data.plays, reviewFor())));
+      } else if (v.source === 'lesson') {
+        finishLessonRun(v);
+      } else if (v.source === 'practice' || v.source === 'daily') {
+        finishQuickRun(v);
+      } else {
+        finishLevel(v.level, nextWasOpen);
+      }
+    }
+    const goFurther = [];
+    if (canDraw(play)) goFurther.push(h('button', { type: 'button', class: 'btn', onclick: () => startDraw(play, { label: T.afterContinue, run: advance }) }, T.drawTitle));
+    if (canEye(play)) goFurther.push(h('button', { type: 'button', class: 'btn', onclick: () => startEye(play, { label: T.afterContinue, run: advance }) }, T.eyeTitle));
     const verdictText = timedOut ? T.timeUp : correct ? T.right : T.wrong;
     const goodCalls = play.choices.filter((c) => c.correct).length;
     fill(feedback,
@@ -661,24 +795,14 @@ function playScreen() {
       h('h4', null, T.whyHeading),
       results,
       state.storageOk ? null : h('p', { class: 'notice' }, T.storageWarning),
+      goFurther.length > 0 ? h('div', { class: 'btn-row after-row', role: 'group', 'aria-label': T.afterPlayTitle }, ...goFurther) : null,
       h(
         'button',
         {
           type: 'button',
           class: 'btn primary',
           onclick: () => {
-            board.stop();
-            if (!last) {
-              state.view = arrangeAt(v, v.index + 1);
-            } else if (fromReview) {
-              goHome(T.reviewDone(reviewCount(data.plays, reviewFor())));
-            } else if (v.source === 'lesson') {
-              finishLessonRun(v);
-            } else if (v.source === 'practice' || v.source === 'daily') {
-              finishQuickRun(v);
-            } else {
-              finishLevel(v.level, nextWasOpen);
-            }
+            advance();
             render();
           },
         },
@@ -1162,7 +1286,7 @@ function aboutScreen() {
         h('div', null, h('p', { class: 'about-text' }, h('strong', null, T.sports[key])),
           h('ul', { class: 'about-list' }, ...LEVELS.map((n) => h('li', null, T.levelNames[key][n])))))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.quickTitle),
-      h('ul', { class: 'about-list' }, ...T.aboutQuick.map((line) => h('li', null, line)))),
+      h('ul', { class: 'about-list' }, ...[...T.aboutQuick, ...T.aboutDraw].map((line) => h('li', null, line)))),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutLessonsTitle), h('p', { class: 'about-text' }, T.aboutLessons)),
     h('section', { class: 'card' }, h('h3', { class: 'level-name' }, T.aboutHarderTitle),
       h('ul', { class: 'about-list' }, ...T.aboutHarder.map((line) => h('li', null, line)))),
@@ -1181,6 +1305,8 @@ function mainContent() {
   if (!dataNow()) return h('p', { class: 'muted' }, T.loading);
   if (state.view.name === 'play') return playScreen();
   if (state.view.name === 'lesson') return lessonView();
+  if (state.view.name === 'draw') return drawView();
+  if (state.view.name === 'eye') return eyeView();
   if (state.view.name === 'rapid') return rapidScreen();
   if (state.tab === 'review') return reviewScreen();
   if (state.tab === 'glossary') return glossaryScreen();

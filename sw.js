@@ -1,7 +1,7 @@
 // Coach Games service worker: keeps the whole app on the phone so it works with no connection.
 // EVERY RELEASE BUMPS VERSION (and APP_VERSION in js/version.js to match; a test checks both).
 // A new VERSION makes a new cache; the old one is deleted when the new worker takes over.
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CACHE = `coach-games-${VERSION}`;
 
 // Every file the app needs, relative to this file. A test (tests/sw.test.mjs) fails when this
@@ -26,6 +26,10 @@ const FILES = [
   'js/court.js',
   'js/daily.js',
   'js/dom.js',
+  'js/drawit.js',
+  'js/drawscreen.js',
+  'js/eyes.js',
+  'js/eyescreen.js',
   'js/families.js',
   'js/geometry.js',
   'js/glossary.js',
