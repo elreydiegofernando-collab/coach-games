@@ -1,7 +1,7 @@
 // Coach Games service worker: keeps the whole app on the phone so it works with no connection.
 // EVERY RELEASE BUMPS VERSION (and APP_VERSION in js/version.js to match; a test checks both).
 // A new VERSION makes a new cache; the old one is deleted when the new worker takes over.
-const VERSION = '1.4.0';
+const VERSION = '2.0.0';
 const CACHE = `coach-games-${VERSION}`;
 
 // Every file the app needs, relative to this file. A test (tests/sw.test.mjs) fails when this
@@ -9,6 +9,8 @@ const CACHE = `coach-games-${VERSION}`;
 const FILES = [
   './',
   'index.html',
+  'drills.html',
+  'licenses.txt',
   'manifest.webmanifest',
   'css/app.css',
   'data/basketball.json',
@@ -50,8 +52,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  // No skipWaiting here: a new version waits until the person taps "Update ready, tap to reload".
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+  // A new version takes over by itself. The lesson page reloads when no lesson is open (coach-dynasty, src/main.js).
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

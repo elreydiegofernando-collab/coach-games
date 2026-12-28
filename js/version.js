@@ -1,2 +1,2 @@
 // The version shown on the About page. Keep it equal to VERSION in sw.js (a test checks).
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '2.0.0';

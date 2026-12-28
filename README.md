@@ -1,12 +1,10 @@
 # Coach Games
 
-A phone web app that teaches you to read and call defenses in football and basketball, one short play at a time, on a coach's whiteboard.
+Hands-on football and basketball lessons for your phone, in 3D.
 
-- Read mode: see how the defense lines up, name it, then watch the play run.
-- Call mode: you get the situation and pick the defensive call; the replay shows what happens.
-- Three levels per sport that get harder as you go. Missed plays come back in Review.
+- Coach School: every defense and every play is its own lesson. Watch the men do their jobs, put them in the right spots yourself, run it, then prove it. 25 football lessons and 21 basketball lessons.
+- Your season: opens after the first 8 lessons in a sport. Take a made-up team and use what you learned.
+- Quick drills: the older games (Rapid reads, Daily five, Draw it and more).
 - Works offline after the first visit. Add it to your Home Screen.
 
-Plays written from public coaching clinic material, checked against more than one source where possible.
-
-Plain HTML, CSS and JavaScript. No accounts, no ads, no tracking. Progress stays on your device.
+No accounts, no ads, no tracking. Progress stays on your device. All teams and players are made up. Credits are in licenses.txt.
